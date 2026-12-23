@@ -1,0 +1,346 @@
+/**
+ * Events service — business logic layer.
+ * No HTTP (req/res). Handles event lifecycle, ticket types, publish flow, search.
+ */
+
+import {
+  createEvent,
+  getEventById,
+  getEventBySlug,
+  updateEvent,
+  submitEvent,
+  cancelEvent,
+  listEvents,
+  searchEvents,
+  createTicketType,
+  getTicketTypeById,
+  updateTicketType,
+  deleteTicketType,
+} from './data';
+import type { EventDocument } from './model';
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+class EventError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public statusCode: number = 400,
+  ) {
+    super(message);
+    this.name = 'EventError';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Event lifecycle
+// ---------------------------------------------------------------------------
+
+export async function createDraftEvent(
+  organizerId: string,
+  data: {
+    title: string;
+    description: string;
+    category: string;
+    venue: { name: string; address: string; city: string };
+    startsAt: string;
+    endsAt: string;
+    timezone?: string;
+    refundPolicy: { type: string; daysBeforeEvent?: number };
+  },
+): Promise<EventDocument> {
+  const slug = data.title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  // Check slug uniqueness
+  const existing = await getEventBySlug(slug);
+  if (existing) {
+    throw new EventError('slug_already_exists', 'An event with this title already exists', 409);
+  }
+
+  const startsAt = new Date(data.startsAt);
+  const endsAt = new Date(data.endsAt);
+
+  if (endsAt <= startsAt) {
+    throw new EventError('invalid_dates', 'End time must be after start time', 400);
+  }
+
+  return createEvent({
+    ...data,
+    organizerId,
+    slug,
+    startsAt,
+    endsAt,
+    status: 'draft',
+    refundPolicy: data.refundPolicy || { type: 'organizer_discretion' },
+  } as any);
+}
+
+export async function getEventDetail(slug: string): Promise<EventDocument | null> {
+  return getEventBySlug(slug);
+}
+
+export async function updateDraftEvent(
+  eventId: string,
+  organizerId: string,
+  updates: Partial<{
+    title: string;
+    description: string;
+    category: string;
+    venue: { name: string; address: string; city: string };
+    startsAt: string;
+    endsAt: string;
+    timezone: string;
+    refundPolicy: { type: string; daysBeforeEvent?: number };
+  }>,
+): Promise<EventDocument | null> {
+  // Verify ownership
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+  if (event.status !== 'draft') {
+    throw new EventError('event_not_draft', 'Only draft events can be updated', 400);
+  }
+
+  const updateData: Record<string, unknown> = { ...updates };
+  if (updates.startsAt || updates.endsAt) {
+    const startsAt = updates.startsAt ? new Date(updates.startsAt) : event.startsAt;
+    const endsAt = updates.endsAt ? new Date(updates.endsAt) : event.endsAt;
+    if (endsAt <= startsAt) {
+      throw new EventError('invalid_dates', 'End time must be after start time', 400);
+    }
+    updateData.startsAt = startsAt;
+    updateData.endsAt = endsAt;
+  }
+
+  if (updates.title && updates.title !== event.title) {
+    const slug = updates.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const existing = await getEventBySlug(slug);
+    if (existing && existing._id.toString() !== eventId) {
+      throw new EventError('slug_already_exists', 'Slug already taken', 409);
+    }
+    updateData.slug = slug;
+  }
+
+  return updateEvent(eventId, updateData as any);
+}
+
+export async function submitEventForReview(
+  eventId: string,
+  organizerId: string,
+): Promise<EventDocument | null> {
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+  if (event.status !== 'draft') {
+    throw new EventError('invalid_status', 'Only draft events can be submitted', 400);
+  }
+
+  return submitEvent(eventId, 'pending_review');
+}
+
+export async function publishEvent(
+  eventId: string,
+  organizerId: string,
+  autoPublish: boolean = false,
+): Promise<EventDocument | null> {
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+
+  if (event.status === 'published') {
+    throw new EventError('already_published', 'Event is already published', 400);
+  }
+
+  const status = autoPublish ? 'published' : 'pending_review';
+  return submitEvent(eventId, status);
+}
+
+export async function cancelEventByOrganizer(
+  eventId: string,
+  organizerId: string,
+): Promise<EventDocument | null> {
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+  if (event.status === 'cancelled') {
+    throw new EventError('already_cancelled', 'Event is already cancelled', 400);
+  }
+
+  return cancelEvent(eventId);
+}
+
+// ---------------------------------------------------------------------------
+// Public search / listing
+// ---------------------------------------------------------------------------
+
+export async function listPublicEvents(
+  filter: Record<string, unknown>,
+  page: number,
+  limit: number,
+): Promise<{ events: EventDocument[]; total: number }> {
+  // Only published, future events appear publicly
+  const now = new Date();
+  const publicFilter: Record<string, unknown> = {
+    ...filter,
+    status: 'published',
+    startsAt: { $gt: now },
+  };
+  return listEvents(publicFilter, page, limit);
+}
+
+export async function searchPublicEvents(
+  searchTerm: string,
+  filter: Record<string, unknown>,
+  page: number,
+  limit: number,
+): Promise<{ events: EventDocument[]; total: number }> {
+  const now = new Date();
+  const publicFilter: Record<string, unknown> = {
+    ...filter,
+    status: 'published',
+    startsAt: { $gt: now },
+  };
+  return searchEvents(searchTerm, publicFilter, page, limit);
+}
+
+// ---------------------------------------------------------------------------
+// Ticket types
+// ---------------------------------------------------------------------------
+
+export async function addTicketType(
+  eventId: string,
+  organizerId: string,
+  data: {
+    name: string;
+    description: string;
+    priceKobo: number;
+    capacity: number;
+    maxPerOrder: number;
+    saleStartsAt: string;
+    saleEndsAt: string;
+    isHidden: boolean;
+  },
+): Promise<import('./model').TicketTypeDocument> {
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+
+  return createTicketType({
+    eventId,
+    ...data,
+    saleStartsAt: new Date(data.saleStartsAt),
+    saleEndsAt: new Date(data.saleEndsAt),
+    sold: 0,
+    reserved: 0,
+  } as any);
+}
+
+export async function updateEventTicketType(
+  eventId: string,
+  ticketTypeId: string,
+  organizerId: string,
+  updates: Partial<{
+    name: string;
+    description: string;
+    priceKobo: number;
+    capacity: number;
+    maxPerOrder: number;
+    saleStartsAt: string;
+    saleEndsAt: string;
+    isHidden: boolean;
+  }>,
+): Promise<import('./model').TicketTypeDocument | null> {
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+
+  const ticketType = await getTicketTypeById(ticketTypeId);
+  if (!ticketType) {
+    throw new EventError('ticket_type_not_found', 'Ticket type not found', 404);
+  }
+  if (ticketType.eventId.toString() !== eventId) {
+    throw new EventError('forbidden', 'Ticket type does not belong to this event', 403);
+  }
+
+  return updateTicketType(ticketTypeId, updates as any);
+}
+
+export async function removeTicketType(
+  eventId: string,
+  ticketTypeId: string,
+  organizerId: string,
+): Promise<boolean> {
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+
+  const ticketType = await getTicketTypeById(ticketTypeId);
+  if (!ticketType) {
+    throw new EventError('ticket_type_not_found', 'Ticket type not found', 404);
+  }
+
+  // Only remove if none sold (spec section 4.2)
+  if (ticketType.sold > 0) {
+    throw new EventError('ticket_type_sold', 'Cannot delete ticket type with sold tickets', 400);
+  }
+
+  return deleteTicketType(ticketTypeId);
+}
+
+// ---------------------------------------------------------------------------
+// Image upload (placeholder - implemented with Cloudinary in later step)
+// ---------------------------------------------------------------------------
+
+export async function uploadEventImage(
+  eventId: string,
+  organizerId: string,
+  imageUrl: string,
+): Promise<EventDocument | null> {
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+
+  return updateEvent(eventId, { coverImage: imageUrl });
+}
+
+export { EventError };

@@ -1,0 +1,961 @@
+openapi: 3.0.3
+info:
+  title: EventFlow API
+  description: Event ticketing and management platform — Eventbrite for the Nigerian market with Paystack payments
+  version: 1.0.0
+  contact:
+    name: EventFlow Team
+    email: support@eventflow.local
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Local development
+  - url: https://api.eventflow.local/api/v1
+    description: Production
+tags:
+  - name: auth
+    description: Authentication endpoints
+  - name: users
+    description: User profile and organizer application
+  - name: events
+    description: Event management (public and organizer)
+  - name: orders
+    description: Order and payment management
+  - name: tickets
+    description: Ticket management and check-in
+  - name: refunds
+    description: Refund requests and decisions
+  - name: analytics
+    description: Dashboards and statistics
+  - name: admin
+    description: Platform administration
+  - name: operational
+    description: Health and readiness endpoints
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: refreshToken
+      description: Refresh token (httpOnly cookie)
+
+tags:
+  - name: auth
+  - name: users
+  - name: events
+  - name: orders
+  - name: tickets
+  - name: refunds
+  - name: analytics
+  - name: admin
+  - name: operational
+
+paths:
+  # -------------------------------------------------------
+  # Auth
+  # -------------------------------------------------------
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      userId:
+                        type: string
+                      email:
+                        type: string
+                      emailVerified:
+                        type: boolean
+                      verificationToken:
+                        type: string
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login and receive access token + refresh cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+                      user:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                          name:
+                            type: string
+                          email:
+                            type: string
+                          roles:
+                            type: array
+                            items:
+                              type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Rotate refresh token and get new access token
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Tokens rotated
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Logout and revoke token family
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Logged out
+
+  /auth/forgot-password:
+    post:
+      tags: [auth]
+      summary: Request password reset email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+      responses:
+        '200':
+          description: Reset link sent (always 200 to prevent email enumeration)
+
+  /auth/reset-password:
+    post:
+      tags: [auth]
+      summary: Reset password with token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Password reset
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/verify-email:
+    post:
+      tags: [auth]
+      summary: Verify email with token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Email verified
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+  # -------------------------------------------------------
+  # Users & Organizers
+  # -------------------------------------------------------
+  /me:
+    get:
+      tags: [users]
+      summary: Get current user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile
+    patch:
+      tags: [users]
+      summary: Update current user profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+      responses:
+        '200':
+          description: Profile updated
+
+  /organizers/apply:
+    post:
+      tags: [users]
+      summary: Apply to become an organizer
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [businessName, phone]
+              properties:
+                businessName:
+                  type: string
+                phone:
+                  type: string
+      responses:
+        '201':
+          description: Application submitted
+
+  # -------------------------------------------------------
+  # Events
+  # -------------------------------------------------------
+  /events:
+    get:
+      tags: [events]
+      summary: Search and filter published events
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20 }
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: city
+          schema: { type: string }
+        - in: query
+          name: category
+          schema: { type: string }
+      responses:
+        '200':
+          description: Paginated event list
+
+    post:
+      tags: [events]
+      summary: Create draft event (organizer only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, description, category, venue, startsAt, endsAt, refundPolicy]
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                category:
+                  type: string
+                venue:
+                  type: object
+                startsAt:
+                  type: string
+                endsAt:
+                  type: string
+                refundPolicy:
+                  type: object
+      responses:
+        '201':
+          description: Event created
+
+  /events/{slug}:
+    get:
+      tags: [events]
+      summary: Get event detail with availability
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Event detail
+
+  /events/{id}:
+    patch:
+      tags: [events]
+      summary: Update draft event (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Event updated
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /events/{id}/submit:
+    post:
+      tags: [events]
+      summary: Submit for review or publish
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [submit, publish]
+      responses:
+        '200':
+          description: Event submitted/published
+
+  /events/{id}/cancel:
+    post:
+      tags: [events]
+      summary: Cancel event and queue refunds
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Event cancelled
+
+  /events/{id}/ticket-types:
+    post:
+      tags: [events]
+      summary: Add ticket type
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Ticket type created
+
+  # -------------------------------------------------------
+  # Orders
+  # -------------------------------------------------------
+  /orders:
+    post:
+      tags: [orders]
+      summary: Reserve tickets and create pending order
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventId, items, buyerEmail]
+              properties:
+                eventId:
+                  type: string
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      ticketTypeId:
+                        type: string
+                      quantity:
+                        type: integer
+                buyerEmail:
+                  type: string
+      responses:
+        '201':
+          description: Order created
+
+    get:
+      tags: [orders]
+      summary: List my orders
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of orders
+
+  /orders/{id}:
+    get:
+      tags: [orders]
+      summary: Get order detail
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Order detail
+
+  /orders/{id}/cancel:
+    post:
+      tags: [orders]
+      summary: Cancel pending order and release stock
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Order cancelled
+
+  /orders/{id}/pay:
+    post:
+      tags: [orders]
+      summary: Initialise Paystack payment
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Payment initialized with authorization URL
+
+  /orders/{id}/payment-status:
+    get:
+      tags: [orders]
+      summary: Get payment status (for polling)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Payment status
+
+  /webhooks/paystack:
+    post:
+      tags: [orders]
+      summary: Paystack webhook (signature verified)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Webhook processed
+
+  # -------------------------------------------------------
+  # Tickets & Check-in
+  # -------------------------------------------------------
+  /tickets:
+    get:
+      tags: [tickets]
+      summary: List my tickets
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of tickets
+
+  /tickets/{id}/pdf:
+    get:
+      tags: [tickets]
+      summary: Download ticket PDF
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Ticket PDF
+
+  /events/{id}/checkin:
+    post:
+      tags: [tickets]
+      summary: Validate ticket check-in (staff only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                qrPayload:
+                  type: string
+                code:
+                  type: string
+      responses:
+        '200':
+          description: Check-in result
+
+  /events/{id}/attendees:
+    get:
+      tags: [tickets]
+      summary: List attendees (owner/staff)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Attendee list
+
+  /events/{id}/attendees/export:
+    get:
+      tags: [tickets]
+      summary: Export attendees to CSV (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: CSV file
+
+  # -------------------------------------------------------
+  # Refunds
+  # -------------------------------------------------------
+  /orders/{id}/refund-requests:
+    post:
+      tags: [refunds]
+      summary: Request refund for order
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticketIds, reason]
+              properties:
+                ticketIds:
+                  type: array
+                  items:
+                    type: string
+                reason:
+                  type: string
+      responses:
+        '201':
+          description: Refund request created
+
+  /events/{id}/refund-requests:
+    get:
+      tags: [refunds]
+      summary: List refund requests for event (owner)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: List of refund requests
+
+  /refund-requests:
+    get:
+      tags: [refunds]
+      summary: List pending refund requests (organizer/admin)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of pending refund requests
+
+  /refund-requests/{id}/decision:
+    post:
+      tags: [refunds]
+      summary: Approve or reject refund request (owner)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [approve, reject]
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Refund decision recorded
+
+  # -------------------------------------------------------
+  # Analytics
+  # -------------------------------------------------------
+  /events/{id}/stats:
+    get:
+      tags: [analytics]
+      summary: Event sales and check-in stats (owner)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Event stats
+
+  /organizer/stats:
+    get:
+      tags: [analytics]
+      summary: Organizer overview across events
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Organizer stats
+
+  /admin/stats:
+    get:
+      tags: [analytics]
+      summary: Platform overview (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Platform stats
+
+  # -------------------------------------------------------
+  # Admin
+  # -------------------------------------------------------
+  /admin/users:
+    get:
+      tags: [admin]
+      summary: List and search users (admin)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of users
+
+  /admin/users/{id}/status:
+    patch:
+      tags: [admin]
+      summary: Suspend or reactivate user (admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: User status updated
+
+  /admin/organizers/pending:
+    get:
+      tags: [admin]
+      summary: List organizer applications (admin)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of applications
+
+  /admin/organizers/{id}/decision:
+    post:
+      tags: [admin]
+      summary: Approve or reject organizer application (admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Decision recorded
+
+  /admin/events:
+    get:
+      tags: [admin]
+      summary: List all events (admin)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of events
+
+  /admin/events/{id}/decision:
+    post:
+      tags: [admin]
+      summary: Approve, reject or suspend event (admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Decision recorded
+
+  /admin/orders:
+    get:
+      tags: [admin]
+      summary: List all orders (admin)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of orders
+
+  /admin/audit-logs:
+    get:
+      tags: [admin]
+      summary: List audit trail (admin)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of audit logs
+
+  # -------------------------------------------------------
+  # Operational
+  # -------------------------------------------------------
+  /health:
+    get:
+      tags: [operational]
+      summary: Liveness check
+      responses:
+        '200':
+          description: Service is healthy
+
+  /ready:
+    get:
+      tags: [operational]
+      summary: Readiness check (MongoDB + Redis)
+      responses:
+        '200':
+          description: Service is ready
+
+components:
+  responses:
+    ValidationError:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: validation_error
+                  message:
+                    type: string
+                  details:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        path:
+                          type: array
+                          items:
+                            type: string
+                        message:
+                          type: string
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: unauthorized
+                  message:
+                    type: string
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: forbidden
+                  message:
+                    type: string
+    Conflict:
+      description: Conflict
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: conflict
+                  message:
+                    type: string
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: not_found
+                  message:
+                    type: string
