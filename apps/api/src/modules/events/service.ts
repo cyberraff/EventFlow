@@ -324,10 +324,17 @@ export async function removeTicketType(
   if (!ticketType) {
     throw new EventError('ticket_type_not_found', 'Ticket type not found', 404);
   }
+  if (ticketType.eventId.toString() !== eventId) {
+    throw new EventError('forbidden', 'Ticket type does not belong to this event', 403);
+  }
 
-  // Only remove if none sold (spec section 4.2)
-  if (ticketType.sold > 0) {
-    throw new EventError('ticket_type_sold', 'Cannot delete ticket type with sold tickets', 400);
+  // Only remove if none sold or reserved (spec section 4.2)
+  if (ticketType.sold > 0 || ticketType.reserved > 0) {
+    throw new EventError(
+      'ticket_type_sold',
+      'Cannot delete ticket type with sold or reserved tickets',
+      400,
+    );
   }
 
   return deleteTicketType(ticketTypeId);

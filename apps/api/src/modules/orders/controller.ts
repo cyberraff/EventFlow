@@ -5,6 +5,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { createPendingOrder, cancelPendingOrder, listUserOrders, OrderError } from './service';
+import { getOrderAccess, isValidObjectId } from '../../utils/access';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
 // ---------------------------------------------------------------------------
@@ -104,13 +105,25 @@ export async function handleGetOrder(
 
     const orderId = req.params.id;
 
-    // TODO: Add ownership/organizer/admin check here
-    const order = await listUserOrders(req.authUser.userId, 1, 1);
-    const found = order.orders.find((o) => o._id.toString() === orderId);
+    if (!isValidObjectId(orderId)) {
+      res.status(404).json({
+        error: { code: 'not_found', message: 'Order not found' },
+      });
+      return;
+    }
+
+    const { order: found, allowed } = await getOrderAccess(orderId, req.authUser);
 
     if (!found) {
       res.status(404).json({
         error: { code: 'not_found', message: 'Order not found' },
+      });
+      return;
+    }
+
+    if (!allowed) {
+      res.status(403).json({
+        error: { code: 'forbidden', message: 'You do not have access to this order' },
       });
       return;
     }

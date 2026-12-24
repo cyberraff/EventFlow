@@ -13,6 +13,7 @@ import {
 } from './controller';
 import { validate } from '../../middleware/validate';
 import { authenticate } from '../../middleware/auth';
+import { authorizeRoles } from '../../middleware/rbac';
 import { z } from 'zod';
 
 // Refund request schema
@@ -56,8 +57,8 @@ router.post(
   handleDecideRefund,
 );
 
-// GET /api/v1/refund-requests (pending)
-router.get('/', authenticate, handleListPendingRefunds);
+// GET /api/v1/refund-requests (pending) — admin only
+router.get('/', authenticate, authorizeRoles('admin'), handleListPendingRefunds);
 
 // --- Refunds-specific error handler ---
 router.use(refundErrorHandler);

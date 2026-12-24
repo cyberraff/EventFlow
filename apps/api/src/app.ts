@@ -21,6 +21,7 @@ import { refundsRoutes } from './modules/refunds';
 import { analyticsRoutes } from './modules/analytics';
 import { handleGetOrganizerStats, handleGetAdminStats } from './modules/analytics/controller';
 import { authenticate } from './middleware/auth';
+import { authorizeRoles } from './middleware/rbac';
 
 export function createApp(): Application {
   const app = express();
@@ -80,8 +81,13 @@ export function createApp(): Application {
   app.use('/api/v1/orders', refundsRoutes);
   app.use('/api/v1/refund-requests', refundsRoutes);
   app.use('/api/v1/events', analyticsRoutes);
-  app.get('/api/v1/organizer/stats', authenticate, handleGetOrganizerStats);
-  app.get('/api/v1/admin/stats', authenticate, handleGetAdminStats);
+  app.get(
+    '/api/v1/organizer/stats',
+    authenticate,
+    authorizeRoles('organizer', 'admin'),
+    handleGetOrganizerStats,
+  );
+  app.get('/api/v1/admin/stats', authenticate, authorizeRoles('admin'), handleGetAdminStats);
   app.use('/api/v1', (_req, res) => {
     res.status(404).json({
       error: {

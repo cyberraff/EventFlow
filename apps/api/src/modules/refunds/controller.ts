@@ -11,6 +11,8 @@ import {
   getPendingRefunds,
   RefundError,
 } from './service';
+import { getRefundById } from './data';
+import { canManageEvent, canManageEventAsOwner } from '../../utils/access';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
 // ---------------------------------------------------------------------------
@@ -72,9 +74,26 @@ export async function handleListEventRefunds(
       return;
     }
 
-    const eventId = req.params.id;
+    const eventId = req.params.id || req.params.eventId;
     const page = req.query.page ? parseInt(String(req.query.page), 10) : 1;
     const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : 20;
+
+    const access = await canManageEventAsOwner(eventId, req.authUser);
+    if (!access.event) {
+      res.status(404).json({
+        error: { code: 'event_not_found', message: 'Event not found' },
+      });
+      return;
+    }
+    if (!access.allowed) {
+      res.status(403).json({
+        error: {
+          code: 'forbidden',
+          message: 'You are not authorized to view refunds for this event',
+        },
+      });
+      return;
+    }
 
     const { refunds, total } = await listEventRefunds(eventId, page, limit);
 
@@ -116,6 +135,22 @@ export async function handleDecideRefund(
 
     const { refundId } = req.params;
     const { decision, reason } = req.body;
+
+    const existingRefund = await getRefundById(refundId);
+    if (!existingRefund) {
+      res.status(404).json({
+        error: { code: 'refund_not_found', message: 'Refund request not found' },
+      });
+      return;
+    }
+
+    const access = await canManageEventAsOwner(existingRefund.eventId.toString(), req.authUser);
+    if (!access.allowed) {
+      res.status(403).json({
+        error: { code: 'forbidden', message: 'You are not authorized to decide this refund' },
+      });
+      return;
+    }
 
     const refund = await decideRefund({
       refundId,

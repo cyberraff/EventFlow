@@ -11,6 +11,7 @@ import {
   PaymentError,
 } from './service';
 import { getEnv } from '../../config/env';
+import { getOrderAccess } from '../../utils/access';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
 // ---------------------------------------------------------------------------
@@ -36,6 +37,20 @@ export async function handleInitializePayment(
     if (!env.PAYSTACK_SECRET_KEY) {
       res.status(500).json({
         error: { code: 'payment_config_error', message: 'Paystack not configured' },
+      });
+      return;
+    }
+
+    const { order, allowed } = await getOrderAccess(orderId, req.authUser);
+    if (!order) {
+      res.status(404).json({
+        error: { code: 'order_not_found', message: 'Order not found' },
+      });
+      return;
+    }
+    if (!allowed) {
+      res.status(403).json({
+        error: { code: 'forbidden', message: 'You do not have access to this order' },
       });
       return;
     }
@@ -121,6 +136,20 @@ export async function handleGetPaymentStatus(
     }
 
     const orderId = req.params.id;
+
+    const { order, allowed } = await getOrderAccess(orderId, req.authUser);
+    if (!order) {
+      res.status(404).json({
+        error: { code: 'order_not_found', message: 'Order not found' },
+      });
+      return;
+    }
+    if (!allowed) {
+      res.status(403).json({
+        error: { code: 'forbidden', message: 'You do not have access to this order' },
+      });
+      return;
+    }
 
     const status = await getPaymentStatus(orderId);
     if (!status) {

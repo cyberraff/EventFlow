@@ -5,6 +5,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { getTicketDetail, signQrPayload, TicketError } from './service';
+import { isAdmin } from '../../utils/access';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
 // ---------------------------------------------------------------------------
@@ -54,6 +55,14 @@ export async function handleDownloadTicketPdf(
     if (!ticket) {
       res.status(404).json({
         error: { code: 'not_found', message: 'Ticket not found' },
+      });
+      return;
+    }
+
+    const isOwner = ticket.ownerId.toString() === req.authUser.userId;
+    if (!isOwner && !isAdmin(req.authUser)) {
+      res.status(403).json({
+        error: { code: 'forbidden', message: 'You do not have access to this ticket' },
       });
       return;
     }

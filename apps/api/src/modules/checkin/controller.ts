@@ -6,6 +6,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { validateCheckin, getCheckinStats, CheckinError } from './service';
 import { verifyQrPayload } from '../tickets/service';
+import { canManageEvent } from '../../utils/access';
 import { logger } from '../../config/logger';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
@@ -28,6 +29,23 @@ export async function handleValidateCheckin(
 
     const { eventId } = req.params;
     const { qrPayload, code } = req.body;
+
+    const access = await canManageEvent(eventId, req.authUser);
+    if (!access.event) {
+      res.status(404).json({
+        error: { code: 'event_not_found', message: 'Event not found' },
+      });
+      return;
+    }
+    if (!access.allowed) {
+      res.status(403).json({
+        error: {
+          code: 'forbidden',
+          message: 'You are not authorized to check in for this event',
+        },
+      });
+      return;
+    }
 
     let ticketCode = code;
 
@@ -82,6 +100,24 @@ export async function handleGetCheckinStats(
     }
 
     const { eventId } = req.params;
+
+    const access = await canManageEvent(eventId, req.authUser);
+    if (!access.event) {
+      res.status(404).json({
+        error: { code: 'event_not_found', message: 'Event not found' },
+      });
+      return;
+    }
+    if (!access.allowed) {
+      res.status(403).json({
+        error: {
+          code: 'forbidden',
+          message: 'You are not authorized to view check-in stats for this event',
+        },
+      });
+      return;
+    }
+
     const stats = await getCheckinStats(eventId);
 
     res.json({ data: stats });

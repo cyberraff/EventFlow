@@ -86,16 +86,17 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
   - Dedicated `QR_SIGNING_SECRET` added to env (dev falls back to `JWT_ACCESS_SECRET`; required in production via schema refinement).
   - `checkin/controller.ts` verifies the QR payload with `verifyQrPayload(qrPayload, eventId)` before any DB lookup, returning `invalid` and logging a warning for forged / wrong-event payloads.
   - Type-check passes.
-- [ ] **P0-08 · Fix missing resource ownership & RBAC checks across modules**
+- [x] **P0-08 · Fix missing resource ownership & RBAC checks across modules** *(2026-12-24)*
   - Files:
-    - `apps/api/src/modules/orders/controller.ts` (`GET /orders/:id` currently calls `listUserOrders(userId, 1, 1)`!)
-    - `apps/api/src/modules/payments/controller.ts` (`POST /orders/:id/pay`, `GET /orders/:id/payment-status`)
-    - `apps/api/src/modules/tickets/controller.ts` (`GET /tickets/:id/pdf`)
-    - `apps/api/src/modules/checkin/controller.ts` (must be event owner or in `event.staffIds` or admin)
-    - `apps/api/src/modules/refunds/controller.ts` (list/decide must verify owner/admin; pending list restricted to admin)
-    - `apps/api/src/modules/events/service.ts` (`removeTicketType` check `ticketType.eventId === eventId` before checking `sold > 0 || reserved > 0`)
-    - `apps/api/src/app.ts` (add `authorizeRoles('organizer', 'admin')` on `/organizer/stats` and `authorizeRoles('admin')` on `/admin/stats`)
-  - Done when: Every protected endpoint enforces role middleware + service-level ownership verification, and cross-user / cross-organizer attempts return `403`.
+    - `apps/api/src/utils/access.ts` (new): `isAdmin`, `isEventOwner`, `isEventStaff`, `canManageEvent`, `canManageEventAsOwner`, `getOrderAccess`, `isValidObjectId`
+    - `apps/api/src/modules/orders/controller.ts`: `GET /orders/:id` now fetches the order and verifies buyer / event organizer-staff / admin access (403 otherwise) instead of `listUserOrders(userId, 1, 1)`
+    - `apps/api/src/modules/payments/controller.ts`: `POST /orders/:id/pay` and `GET /orders/:id/payment-status` verify order access
+    - `apps/api/src/modules/tickets/controller.ts`: `GET /tickets/:id/pdf` verifies ticket ownership (or admin)
+    - `apps/api/src/modules/checkin/controller.ts`: validate + stats require event owner, `event.staffIds`, or admin
+    - `apps/api/src/modules/refunds/controller.ts`: event refund list and refund decision require owner/admin; `GET /refund-requests` restricted with `authorizeRoles('admin')`
+    - `apps/api/src/modules/events/service.ts`: `removeTicketType` verifies `ticketType.eventId === eventId`, then rejects when `sold > 0 || reserved > 0`
+    - `apps/api/src/app.ts`: added `authorizeRoles('organizer', 'admin')` on `/organizer/stats` and `authorizeRoles('admin')` on `/admin/stats`
+  - Type-check passes.
 - [ ] **P0-09 · Fix refresh token reuse detection, performance & logout scoping**
   - Files: `apps/api/src/modules/auth/service.ts`, `apps/api/src/modules/auth/controller.ts`, `apps/api/src/modules/auth/model.ts`
   - Problems:
