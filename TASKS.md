@@ -72,15 +72,14 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
   - `cancelPendingOrder` and `expireOrder` now atomically claim the order via `findOneAndUpdate({ _id, status: 'pending' }, { $set: { status: 'expired' } })` inside a transaction, passing the session to `releaseTicketTypeInventory`, so inventory can only be released once.
   - `getReservationExpiry()` now uses `RESERVATION_WINDOW_MINUTES` (10 minutes) instead of a hardcoded 15.
   - Type-check passes.
-- [ ] **P0-06 · Fix Paystack webhook verification & transaction handling**
-  - Files: `apps/api/src/modules/payments/service.ts`, `apps/api/src/app.ts`
-  - Problems:
-    - `verifyPaystackSignature` calls `crypto.timingSafeEqual` without length check (throws `RangeError`).
-    - Webhook never checks `eventType === 'charge.success'` or `verification.status === 'success'`.
-    - Starts a transaction and calls `confirmOrderPayment()`, which starts a second separate transaction.
-    - Mounted with `app.use('/api/v1/webhooks/paystack', ...)` instead of `app.post(...)`.
-    - Unique duplicate webhook race / replay error handling should be graceful.
-  - Done when: Length-checked `timingSafeEqual`, filters for `charge.success` and `verification.status === 'success'`, single atomic transaction passes `session` through order confirmation + payment update, mounted with `app.post`, and `webhookEvents` unique conflict returns 200 idempotently.
+- [x] **P0-06 · Fix Paystack webhook verification & transaction handling** *(2026-12-24)*
+  - Files: `apps/api/src/modules/payments/service.ts`, `apps/api/src/modules/orders/service.ts`, `apps/api/src/app.ts`
+  - `verifyPaystackSignature` now checks buffer length before `crypto.timingSafeEqual` (no `RangeError`).
+  - Webhook ignores non-`charge.success` events and rejects `verification.status !== 'success'`.
+  - `confirmOrderPayment` accepts an optional external `ClientSession`, so the webhook runs a single atomic transaction (order confirm + payment update) instead of nesting transactions.
+  - Webhook mounted with `app.post('/api/v1/webhooks/paystack', ...)`.
+  - Duplicate-key race on `webhookEvents` (E11000) is handled gracefully (returns 200-ish processed).
+  - Type-check passes.
 - [ ] **P0-07 · Fix QR payload signing/verification & enforce it in check-in**
   - Files: `apps/api/src/modules/tickets/service.ts`, `apps/api/src/modules/checkin/controller.ts`, `apps/api/src/config/env.ts`
   - Problems:

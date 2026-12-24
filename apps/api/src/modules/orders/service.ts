@@ -247,26 +247,29 @@ export async function createPendingOrder(input: {
 export async function confirmOrderPayment(
   orderId: string,
   paystackReference: string,
+  existingSession?: ClientSession,
 ): Promise<OrderDocument> {
-  const session: ClientSession = await mongoose.startSession();
-  session.startTransaction();
+  const session = existingSession ?? (await mongoose.startSession());
+  const ownsSession = !existingSession;
+
+  if (ownsSession) {
+    session.startTransaction();
+  }
 
   try {
     const order = await OrderModel.findById(orderId).session(session);
     if (!order) {
-      await session.abortTransaction();
       throw new OrderError('order_not_found', 'Order not found', 404);
     }
 
     // Idempotent: skip if already paid
     if (order.status === 'paid') {
-      await session.commitTransaction();
+      if (ownsSession) await session.commitTransaction();
       logger.info({ orderId, orderNumber: order.orderNumber }, 'Order already paid, skipping');
       return order;
     }
 
     if (order.status !== 'pending') {
-      await session.abortTransaction();
       throw new OrderError(
         'invalid_order_status',
         `Cannot pay order in ${order.status} status`,
@@ -285,7 +288,7 @@ export async function confirmOrderPayment(
     order.paidAt = new Date();
     await order.save({ session });
 
-    await session.commitTransaction();
+    if (ownsSession) await session.commitTransaction();
 
     logger.info(
       { orderId, orderNumber: order.orderNumber, paystackReference },
@@ -294,12 +297,18 @@ export async function confirmOrderPayment(
 
     return order;
   } catch (err) {
-    await session.abortTransaction();
+    if (ownsSession) {
+      try {
+        await session.abortTransaction();
+      } catch {
+        // Transaction may already be aborted
+      }
+    }
     if (err instanceof OrderError) throw err;
     logger.error({ err }, 'Failed to confirm order payment');
     throw new OrderError('payment_confirmation_failed', 'Failed to confirm payment', 500);
   } finally {
-    session.endSession();
+    if (ownsSession) session.endSession();
   }
 }
 

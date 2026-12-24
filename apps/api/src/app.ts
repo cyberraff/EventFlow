@@ -74,7 +74,7 @@ export function createApp(): Application {
   app.use('/api/v1/events', eventsRoutes);
   app.use('/api/v1/orders', ordersRoutes);
   app.use('/api/v1/orders', paymentsRoutes);
-  app.use('/api/v1/webhooks/paystack', handlePaystackWebhook);
+  app.post('/api/v1/webhooks/paystack', handlePaystackWebhook);
   app.use('/api/v1/tickets', ticketsRoutes);
   app.use('/api/v1/events/:id/checkin', checkinRoutes);
   app.use('/api/v1/orders', refundsRoutes);

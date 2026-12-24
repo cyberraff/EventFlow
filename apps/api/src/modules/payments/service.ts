@@ -118,10 +118,19 @@ export function verifyPaystackSignature(
   signature: string,
   secret: string,
 ): boolean {
+  if (!signature || typeof signature !== 'string') return false;
+
   const hmac = crypto.createHmac('sha512', secret);
   hmac.update(rawBody);
   const digest = hmac.digest('hex');
-  return crypto.timingSafeEqual(Buffer.from(digest), Buffer.from(signature));
+
+  const digestBuf = Buffer.from(digest, 'utf8');
+  const signatureBuf = Buffer.from(signature, 'utf8');
+
+  // timingSafeEqual throws RangeError if the buffers differ in length
+  if (digestBuf.length !== signatureBuf.length) return false;
+
+  return crypto.timingSafeEqual(digestBuf, signatureBuf);
 }
 
 // ---------------------------------------------------------------------------
@@ -273,6 +282,12 @@ export async function handlePaystackWebhook(input: {
     throw new PaymentError('missing_reference', 'Webhook payload missing reference', 400);
   }
 
+  // Only charge.success events fulfil orders; acknowledge and ignore other event types
+  if (eventType !== 'charge.success') {
+    logger.debug({ eventType, reference }, 'Ignoring non-charge.success Paystack webhook');
+    return { eventType, reference, status: 'ignored' };
+  }
+
   // 3. Idempotency: check if this webhook event was already processed
   const compositeKey = `paystack_${eventType}_${reference}`;
   const existingWebhook = await getWebhookEventByCompositeKey(compositeKey);
@@ -281,18 +296,39 @@ export async function handlePaystackWebhook(input: {
     return { eventType, reference, status: existingWebhook.status };
   }
 
-  // 4. Record webhook event (pending)
-  const webhookEvent = await createWebhookEvent({
-    provider: 'paystack',
-    eventId: payload.event?.toString(),
-    compositeKey,
-    type: eventType,
-    payload,
-  });
+  // 4. Record webhook event (pending) — the unique compositeKey guards against duplicate races
+  let webhookEvent;
+  try {
+    webhookEvent = await createWebhookEvent({
+      provider: 'paystack',
+      eventId: payload.event?.toString(),
+      compositeKey,
+      type: eventType,
+      payload,
+    });
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      logger.debug(
+        { compositeKey, eventType, reference },
+        'Duplicate webhook event (race), skipping',
+      );
+      return { eventType, reference, status: 'processed' };
+    }
+    throw err;
+  }
 
   try {
     // 5. Verify with Paystack server-side (never trust client-reported success)
     const verification = await paystackVerify(paystackSecretKey, reference);
+
+    if (verification.status !== 'success') {
+      await markWebhookEventFailed(webhookEvent._id.toString());
+      throw new PaymentError(
+        'payment_not_successful',
+        `Paystack verification status is ${verification.status}`,
+        400,
+      );
+    }
 
     // 6. Check amount matches order total
     const payment = await getPaymentByReference(reference);
@@ -329,8 +365,8 @@ export async function handlePaystackWebhook(input: {
     session.startTransaction();
 
     try {
-      // Confirm payment: move reserved → sold, mark order paid
-      await confirmOrderPayment(payment.orderId.toString(), reference);
+      // Confirm payment: move reserved → sold, mark order paid (reuse this transaction)
+      await confirmOrderPayment(payment.orderId.toString(), reference, session);
 
       // Update payment record
       payment.status = 'success';
