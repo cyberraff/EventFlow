@@ -13,28 +13,7 @@ import {
 } from './controller';
 import { validate } from '../../middleware/validate';
 import { authenticate } from '../../middleware/auth';
-import { z } from 'zod';
-
-// Order creation schema
-const createOrderSchema = z.object({
-  eventId: z
-    .string({ required_error: 'Event ID is required' })
-    .min(1, 'Event ID must not be empty'),
-  items: z
-    .array(
-      z.object({
-        ticketTypeId: z.string().min(1, 'Ticket type ID is required'),
-        name: z.string().min(1, 'Name is required'),
-        unitPriceKobo: z.number().int().nonnegative(),
-        quantity: z.number().int().positive(),
-      }),
-    )
-    .min(1, 'At least one ticket item is required'),
-  buyerEmail: z
-    .string({ required_error: 'Buyer email is required' })
-    .email('Invalid buyer email address')
-    .toLowerCase(),
-});
+import { createOrderSchema } from '@eventflow/shared';
 
 const router = Router();
 

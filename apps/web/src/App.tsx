@@ -1,25 +1,68 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
+import { Loader } from '@/components/Loader';
+import { useAuth } from '@/context/AuthContext';
 
 import HomePage from '@/pages/HomePage';
 import EventsPage from '@/pages/EventsPage';
 import EventDetailPage from '@/pages/EventDetailPage';
 import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
+import VerifyEmailPage from '@/pages/VerifyEmailPage';
+import ForgotPasswordPage from '@/pages/ForgotPasswordPage';
+import ResetPasswordPage from '@/pages/ResetPasswordPage';
 import OrganizerDashboard from '@/pages/OrganizerDashboard';
 import CheckinPage from '@/pages/CheckinPage';
 import TicketsPage from '@/pages/TicketsPage';
+import OrdersPage from '@/pages/OrdersPage';
+import OrderStatusPage from '@/pages/OrderStatusPage';
+import ProfilePage from '@/pages/ProfilePage';
 
-export function AuthenticatedRoute({ children }: { children: React.ReactNode }) {
-  const token = localStorage.getItem('access_token');
-  return token ? <>{children}</> : <Navigate to="/login" replace />;
+export function AuthenticatedRoute({ children }: { children: ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
+
+  if (isLoading) return <Loader />;
+  return isAuthenticated ? (
+    <>{children}</>
+  ) : (
+    <Navigate to="/login" state={{ from: location.pathname }} replace />
+  );
 }
 
-export function AdminRoute({ children }: { children: React.ReactNode }) {
-  const token = localStorage.getItem('access_token');
-  const user = localStorage.getItem('user');
-  const isAdmin = user ? JSON.parse(user).roles?.includes('admin') : false;
-  return token && isAdmin ? <>{children}</> : <Navigate to="/" replace />;
+export function OrganizerRoute({ children }: { children: ReactNode }) {
+  const { isAuthenticated, isLoading, hasRole } = useAuth();
+  const location = useLocation();
+
+  if (isLoading) return <Loader />;
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+  return hasRole('organizer', 'admin') ? <>{children}</> : <Navigate to="/" replace />;
+}
+
+export function AdminRoute({ children }: { children: ReactNode }) {
+  const { isAuthenticated, isLoading, hasRole } = useAuth();
+  const location = useLocation();
+
+  if (isLoading) return <Loader />;
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+  return hasRole('admin') ? <>{children}</> : <Navigate to="/" replace />;
+}
+
+function NotFoundPage() {
+  return (
+    <div className="py-20 text-center">
+      <h1 className="text-4xl font-bold text-gray-900">404</h1>
+      <p className="mt-2 text-gray-600">The page you are looking for could not be found.</p>
+      <Link to="/" className="btn btn-primary mt-6">
+        Back to Home
+      </Link>
+    </div>
+  );
 }
 
 export default function App() {
@@ -27,24 +70,30 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route element={<Layout />}>
+          {/* Public */}
           <Route path="/" element={<HomePage />} />
           <Route path="/events" element={<EventsPage />} />
           <Route path="/events/:slug" element={<EventDetailPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+
+          {/* Attendee */}
           <Route
-            path="/organizer/dashboard"
+            path="/orders"
             element={
               <AuthenticatedRoute>
-                <OrganizerDashboard />
+                <OrdersPage />
               </AuthenticatedRoute>
             }
           />
           <Route
-            path="/checkin"
+            path="/orders/:id/status"
             element={
               <AuthenticatedRoute>
-                <CheckinPage />
+                <OrderStatusPage />
               </AuthenticatedRoute>
             }
           />
@@ -56,6 +105,34 @@ export default function App() {
               </AuthenticatedRoute>
             }
           />
+          <Route
+            path="/profile"
+            element={
+              <AuthenticatedRoute>
+                <ProfilePage />
+              </AuthenticatedRoute>
+            }
+          />
+
+          {/* Organizer & staff */}
+          <Route
+            path="/organizer/dashboard"
+            element={
+              <OrganizerRoute>
+                <OrganizerDashboard />
+              </OrganizerRoute>
+            }
+          />
+          <Route
+            path="/checkin"
+            element={
+              <AuthenticatedRoute>
+                <CheckinPage />
+              </AuthenticatedRoute>
+            }
+          />
+
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

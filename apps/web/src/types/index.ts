@@ -3,9 +3,9 @@ export interface User {
   name: string;
   email: string;
   roles: string[];
-  emailVerified: boolean;
+  emailVerified?: boolean;
   organizerProfile?: OrganizerProfile;
-  status: string;
+  status?: string;
 }
 
 export interface OrganizerProfile {
@@ -38,6 +38,7 @@ export interface Event {
   };
   staffIds: string[];
   publishedAt?: string;
+  ticketTypes?: TicketType[];
 }
 
 export interface TicketType {
@@ -55,27 +56,30 @@ export interface TicketType {
   isHidden: boolean;
 }
 
-export interface Order {
-  _id: string;
-  orderNumber: string;
-  userId: string;
-  eventId: string;
-  items: OrderItem[];
-  subtotalKobo: number;
-  platformFeeKobo: number;
-  totalKobo: number;
-  status: string;
-  reservationExpiresAt: string;
-  paystackReference?: string;
-  paidAt?: string;
-  buyerEmail: string;
-}
-
 export interface OrderItem {
   ticketTypeId: string;
   name: string;
   unitPriceKobo: number;
   quantity: number;
+}
+
+export interface OrderSummary {
+  id: string;
+  orderNumber: string;
+  status: string;
+  totalKobo: number;
+  createdAt: string;
+}
+
+export interface OrderDetail {
+  id: string;
+  orderNumber: string;
+  status: string;
+  totalKobo: number;
+  items: OrderItem[];
+  reservationExpiresAt: string;
+  paidAt?: string;
+  buyerEmail: string;
 }
 
 export interface Ticket {
@@ -89,6 +93,14 @@ export interface Ticket {
   usedAt?: string;
   usedBy?: string;
   holderName?: string;
+  qrPayload?: string;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 }
 
 export interface CheckinResult {

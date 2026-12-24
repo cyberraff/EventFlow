@@ -1,69 +1,87 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, Calendar } from 'lucide-react';
 import { eventsApi } from '@/lib/api';
 import { EventCard } from '@/components/EventCard';
-import { Loader } from '@/components/Loader';
+import { ErrorMessage, Loader } from '@/components/Loader';
+import { getApiErrorMessage } from '@/lib/utils';
+import type { Event } from '@/types';
 
 export function HomePage() {
   const {
-    data: events,
+    data: events = [],
     isLoading,
     error,
-  } = useQuery({
-    queryKey: ['events'],
+  } = useQuery<Event[]>({
+    queryKey: ['events', 'featured'],
     queryFn: async () => {
-      const res = await eventsApi.get('');
-      return res.data.data;
+      const res = await eventsApi.list({ page: 1, limit: 8 });
+      return Array.isArray(res.data?.data) ? res.data.data : [];
     },
   });
 
-  if (isLoading) return <Loader />;
-  if (error) return <div className="text-center py-20 text-gray-500">Failed to load events.</div>;
-
   return (
-    <div className="max-w-7xl mx-auto py-8 px-4">
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Discover Events</h1>
-          <p className="text-gray-600 mt-1">
-            Discover and attend the best events happening around you.
+    <div className="space-y-10">
+      <section className="rounded-2xl bg-gradient-to-br from-indigo-600 to-purple-700 px-6 py-12 text-white shadow-sm sm:px-10 sm:py-16">
+        <div className="max-w-2xl">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+            Discover and book unforgettable events across Nigeria
+          </h1>
+          <p className="mt-3 text-base text-indigo-100 sm:text-lg">
+            Conferences, concerts, workshops, and meetups — instant QR tickets with secure Paystack
+            checkout.
           </p>
-        </div>
-        <Link
-          to="/organizer/dashboard"
-          className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700"
-        >
-          Create Event
-        </Link>
-      </div>
-
-      {events.length === 0 ? (
-        <div className="text-center py-20">
-          <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4">
-            <svg
-              className="w-8 h-8 text-gray-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link
+              to="/events"
+              className="inline-flex items-center gap-2 rounded-md bg-white px-5 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1}
-                d="M17 20h5v-2a3 3 0 00-5.356-1.584M5 7v4l2-2m0 0l2-2m-2 2l-2-2m-2 2l2-2m13 9v-4l-2 2m-2 2l2 2m-9-3h.01M8 7h.01M12 10v-3m0 0v3m0-3v3m0-10a1 1 0 011-1h4a1 1 0 011 1v3a1 1 0 01-1 1H9a1 1 0 01-1-1V7a1 1 0 011-1Z"
-              />
-            </svg>
+              Browse Events
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              to="/organizer/dashboard"
+              className="inline-flex items-center gap-2 rounded-md border border-indigo-300 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500/30"
+            >
+              Host an Event
+            </Link>
           </div>
-          <h3 className="text-lg font-medium text-gray-900">No events yet</h3>
-          <p className="text-gray-500 mt-1">Check back soon for upcoming events.</p>
         </div>
-      ) : (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {events.map((event: any) => (
-            <EventCard key={event._id} event={event} />
-          ))}
+      </section>
+
+      <section>
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <h2 className="text-2xl font-bold text-gray-900">Upcoming Events</h2>
+            <p className="mt-0.5 text-sm text-gray-600">Handpicked events happening soon</p>
+          </div>
+          <Link
+            to="/events"
+            className="inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-700"
+          >
+            View all
+            <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
-      )}
+
+        {isLoading ? (
+          <Loader />
+        ) : error ? (
+          <ErrorMessage message={getApiErrorMessage(error, 'Failed to load events.')} />
+        ) : events.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-gray-300 bg-white py-16 text-center">
+            <Calendar className="mx-auto mb-3 h-10 w-10 text-gray-300" />
+            <h3 className="text-lg font-medium text-gray-900">No upcoming events yet</h3>
+            <p className="mt-1 text-sm text-gray-500">Check back soon for new events.</p>
+          </div>
+        ) : (
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {events.map((event) => (
+              <EventCard key={event._id} event={event} />
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

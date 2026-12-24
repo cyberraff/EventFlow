@@ -119,13 +119,20 @@ describe('Orders & Inventory Module Integration Tests', () => {
         description: 'Standard ticket',
         priceKobo: 500000,
         capacity: 10,
-        maxPerOrder: 4,
+        maxPerOrder: 9,
         saleStartsAt: '2026-12-20T00:00:00Z',
         saleEndsAt: '2027-02-10T23:59:59Z',
       })
       .expect(201);
 
     ticketTypeId = ttRes.body.data._id;
+
+    // Publish event so orders are allowed
+    await request(app)
+      .post(`/api/v1/events/${eventId}/submit`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'publish' })
+      .expect(200);
 
     return token;
   }
@@ -134,7 +141,7 @@ describe('Orders & Inventory Module Integration Tests', () => {
   // Create order
   // ---------------------------------------------------------------------------
   describe('POST /orders', () => {
-    it('should create a pending order and reserve inventory', async () => {
+    it('should create a pending order and reserve inventory using server-side pricing', async () => {
       const res = await request(app)
         .post('/api/v1/orders')
         .set('Authorization', `Bearer ${accessToken}`)
@@ -143,8 +150,6 @@ describe('Orders & Inventory Module Integration Tests', () => {
           items: [
             {
               ticketTypeId,
-              name: 'Standard',
-              unitPriceKobo: 500000,
               quantity: 2,
             },
           ],
@@ -154,7 +159,115 @@ describe('Orders & Inventory Module Integration Tests', () => {
 
       expect(res.body.data.status).toBe('pending');
       expect(res.body.data.totalKobo).toBe(1000000);
+      expect(res.body.data.items[0].name).toBe('Standard');
+      expect(res.body.data.items[0].unitPriceKobo).toBe(500000);
       expect(res.body.data.reservationExpiresAt).toBeDefined();
+    });
+
+    it('should ignore tampered client-supplied price and name', async () => {
+      const res = await request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({
+          eventId,
+          items: [
+            {
+              ticketTypeId,
+              name: 'Fake Free Ticket',
+              unitPriceKobo: 0,
+              quantity: 2,
+            },
+          ],
+          buyerEmail: 'attacker@example.com',
+        })
+        .expect(201);
+
+      expect(res.body.data.totalKobo).toBe(1000000);
+      expect(res.body.data.items[0].name).toBe('Standard');
+      expect(res.body.data.items[0].unitPriceKobo).toBe(500000);
+    });
+
+    it('should reject orders for unpublished events', async () => {
+      await EventModel.findByIdAndUpdate(eventId, { status: 'draft' });
+
+      const res = await request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({
+          eventId,
+          items: [{ ticketTypeId, quantity: 1 }],
+          buyerEmail: 'buyer@example.com',
+        })
+        .expect(400);
+
+      expect(res.body.error.code).toBe('event_not_published');
+    });
+
+    it('should reject exceeding maxPerOrder even across duplicate line items', async () => {
+      await TicketTypeModel.findByIdAndUpdate(ticketTypeId, { maxPerOrder: 4 });
+
+      const res = await request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({
+          eventId,
+          items: [
+            { ticketTypeId, quantity: 3 },
+            { ticketTypeId, quantity: 2 },
+          ],
+          buyerEmail: 'buyer@example.com',
+        })
+        .expect(400);
+
+      expect(res.body.error.code).toBe('max_per_order_exceeded');
+    });
+
+    it('should reject ticket type that does not belong to event', async () => {
+      const otherEvent = await EventModel.create({
+        title: 'Other Event',
+        slug: `other-event-${Date.now()}`,
+        description: 'Another event description',
+        category: 'music',
+        venue: { name: 'Other Venue', address: '1 St', city: 'Lagos' },
+        startsAt: new Date('2027-03-01T10:00:00Z'),
+        endsAt: new Date('2027-03-01T18:00:00Z'),
+        timezone: 'Africa/Lagos',
+        refundPolicy: { type: 'none' },
+        status: 'published',
+        organizerId: (await EventModel.findById(eventId))!.organizerId,
+        staffIds: [],
+      });
+
+      const res = await request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({
+          eventId: otherEvent._id.toString(),
+          items: [{ ticketTypeId, quantity: 1 }],
+          buyerEmail: 'buyer@example.com',
+        })
+        .expect(400);
+
+      expect(res.body.error.code).toBe('ticket_type_wrong_event');
+    });
+
+    it('should reject tickets outside their sale window', async () => {
+      await TicketTypeModel.findByIdAndUpdate(ticketTypeId, {
+        saleStartsAt: new Date('2027-01-10T00:00:00Z'),
+        saleEndsAt: new Date('2027-02-10T00:00:00Z'),
+      });
+
+      const res = await request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({
+          eventId,
+          items: [{ ticketTypeId, quantity: 1 }],
+          buyerEmail: 'buyer@example.com',
+        })
+        .expect(400);
+
+      expect(res.body.error.code).toBe('ticket_sale_closed');
     });
 
     it('should reject order with insufficient inventory', async () => {
@@ -167,8 +280,6 @@ describe('Orders & Inventory Module Integration Tests', () => {
           items: [
             {
               ticketTypeId,
-              name: 'Standard',
-              unitPriceKobo: 500000,
               quantity: 9,
             },
           ],
@@ -185,8 +296,6 @@ describe('Orders & Inventory Module Integration Tests', () => {
           items: [
             {
               ticketTypeId,
-              name: 'Standard',
-              unitPriceKobo: 500000,
               quantity: 2,
             },
           ],
@@ -222,8 +331,6 @@ describe('Orders & Inventory Module Integration Tests', () => {
             items: [
               {
                 ticketTypeId,
-                name: 'Standard',
-                unitPriceKobo: 500000,
                 quantity: 1,
               },
             ],
@@ -267,8 +374,6 @@ describe('Orders & Inventory Module Integration Tests', () => {
           items: [
             {
               ticketTypeId,
-              name: 'Standard',
-              unitPriceKobo: 500000,
               quantity: 3,
             },
           ],

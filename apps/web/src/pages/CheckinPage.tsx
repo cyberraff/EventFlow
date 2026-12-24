@@ -1,86 +1,237 @@
 import { useState } from 'react';
-import { checkinApi } from '@/lib/api';
-import { Ticket } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2, QrCode, XCircle } from 'lucide-react';
+import { eventsApi } from '@/lib/api';
+import { ErrorMessage } from '@/components/Loader';
+import { getApiErrorMessage } from '@/lib/utils';
+import type { CheckinResult, CheckinStats, Event } from '@/types';
 
-interface CheckinResult {
-  result: string;
-  ticketCode?: string;
-  ticketId?: string;
-}
+const resultMeta: Record<
+  CheckinResult['result'],
+  { label: string; classes: string; icon: React.ReactNode }
+> = {
+  success: {
+    label: 'Valid — Checked In',
+    classes: 'border-green-200 bg-green-50 text-green-800',
+    icon: <CheckCircle2 className="mx-auto h-10 w-10 text-green-600" />,
+  },
+  already_used: {
+    label: 'Already Used',
+    classes: 'border-amber-200 bg-amber-50 text-amber-800',
+    icon: <AlertTriangle className="mx-auto h-10 w-10 text-amber-600" />,
+  },
+  wrong_event: {
+    label: 'Wrong Event',
+    classes: 'border-orange-200 bg-orange-50 text-orange-800',
+    icon: <AlertTriangle className="mx-auto h-10 w-10 text-orange-600" />,
+  },
+  cancelled: {
+    label: 'Cancelled / Refunded',
+    classes: 'border-red-200 bg-red-50 text-red-800',
+    icon: <XCircle className="mx-auto h-10 w-10 text-red-600" />,
+  },
+  invalid: {
+    label: 'Invalid Ticket',
+    classes: 'border-red-200 bg-red-50 text-red-800',
+    icon: <XCircle className="mx-auto h-10 w-10 text-red-600" />,
+  },
+};
 
 export function CheckinPage() {
-  const [code, setCode] = useState('');
+  const queryClient = useQueryClient();
+  const [selectedEventId, setSelectedEventId] = useState('');
+  const [manualEventId, setManualEventId] = useState('');
+  const [input, setInput] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CheckinResult | null>(null);
   const [error, setError] = useState('');
+
+  const eventId = manualEventId.trim() || selectedEventId;
+
+  const { data: events = [] } = useQuery<Event[]>({
+    queryKey: ['events', 'checkin-list'],
+    queryFn: async () => {
+      const res = await eventsApi.list({ page: 1, limit: 100 });
+      return Array.isArray(res.data?.data) ? res.data.data : [];
+    },
+  });
+
+  const { data: stats } = useQuery<CheckinStats>({
+    queryKey: ['checkin-stats', eventId],
+    queryFn: async () => {
+      const res = await eventsApi.getCheckinStats(eventId);
+      return res.data.data;
+    },
+    enabled: !!eventId,
+  });
 
   const handleScan = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setResult(null);
 
+    if (!eventId) {
+      setError('Select an event (or enter an event ID) before validating tickets.');
+      return;
+    }
+
+    const trimmed = input.trim();
+    if (!trimmed) {
+      setError('Enter a ticket code or QR payload.');
+      return;
+    }
+
+    const payload = trimmed.split('.').length >= 3 ? { qrPayload: trimmed } : { code: trimmed };
+
+    setSubmitting(true);
     try {
-      const res = await checkinApi.post('/validate', { code });
+      const res = await eventsApi.checkin(eventId, payload);
       setResult(res.data.data);
-    } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Check-in failed');
+      setInput('');
+      queryClient.invalidateQueries({ queryKey: ['checkin-stats', eventId] });
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Check-in failed.'));
+    } finally {
+      setSubmitting(false);
     }
   };
 
+  const activeMeta = result ? resultMeta[result.result] : null;
+
   return (
-    <div className="max-w-xl mx-auto py-8 px-4">
-      <div className="flex items-center justify-between mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">Check-in</h1>
-        <button className="flex items-center gap-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 px-4 py-2">
-          <Ticket className="w-4 h-4 mr-1" /> Scan QR Code
-        </button>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Door Check-in</h1>
+        <p className="mt-0.5 text-sm text-gray-600">
+          Validate attendee tickets by signed QR payload or ticket code
+        </p>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-3">
-        <div className="col-span-2 md:col-span-2 lg:col-span-2">
-          <form onSubmit={handleScan} className="space-y-4">
-            <div className="relative">
-              <input
-                type="text"
-                value={code}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCode(e.target.value)}
-                placeholder="Ticket code or QR payload..."
-                className="w-full pl-10 py-2 input"
-              />
-              <button
-                type="submit"
-                className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center px-3 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700"
-              >
-                Scan
-              </button>
-            </div>
-            {error && (
-              <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700">
-                {error}
-              </div>
-            )}
-          </form>
+      {/* Event selection */}
+      <div className="card space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="checkin-event" className="label">
+              Select Event
+            </label>
+            <select
+              id="checkin-event"
+              value={selectedEventId}
+              onChange={(e) => {
+                setSelectedEventId(e.target.value);
+                setManualEventId('');
+                setResult(null);
+                setError('');
+              }}
+              className="input"
+            >
+              <option value="">Choose an event...</option>
+              {events.map((evt) => (
+                <option key={evt._id} value={evt._id}>
+                  {evt.title}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="checkin-event-id" className="label">
+              Or paste Event ID
+            </label>
+            <input
+              id="checkin-event-id"
+              type="text"
+              value={manualEventId}
+              onChange={(e) => setManualEventId(e.target.value)}
+              placeholder="MongoDB ObjectId"
+              className="input font-mono text-xs"
+            />
+          </div>
         </div>
 
-        <div className="col-span-1 md:col-span-1 lg:col-span-1">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-            <h3 className="text-sm font-semibold text-gray-600 mb-4">Scan Result</h3>
-            {result ? (
-              <div
-                className={`p-4 rounded-lg text-center ${result.result === 'success' ? 'bg-green-50' : 'bg-red-50'}`}
-              >
-                <div
-                  className={`text-4xl mb-2 ${result.result === 'success' ? 'text-green-600' : 'text-red-600'}`}
-                >
-                  {result.result === 'success' ? '✓' : '✗'}
-                </div>
-                <p className="font-semibold text-gray-900 mb-1">{result.result}</p>
-                {result.ticketCode && (
-                  <p className="text-sm text-gray-600 mt-1">Ticket: {result.ticketCode}</p>
-                )}
-              </div>
-            ) : (
-              <div className="text-center text-gray-500">Scan a ticket to begin</div>
-            )}
+        {/* Manual code / QR payload form */}
+        <form onSubmit={handleScan} className="space-y-3 pt-2">
+          <label htmlFor="checkin-code" className="label">
+            Ticket Code or QR Payload
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              id="checkin-code"
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="e.g. A1B2C3D4E5F6 or ticketId.code.signature"
+              className="input flex-1 font-mono"
+              autoComplete="off"
+            />
+            <button
+              type="submit"
+              disabled={submitting || !eventId}
+              className="btn btn-primary gap-2 whitespace-nowrap"
+            >
+              <QrCode className="h-4 w-4" />
+              {submitting ? 'Checking...' : 'Validate Ticket'}
+            </button>
           </div>
+          <p className="text-xs text-gray-500">
+            Camera QR scanning will be added once a QR scanner package is installed (see TASKS.md
+            P3-01).
+          </p>
+        </form>
+
+        {error && <ErrorMessage message={error} />}
+      </div>
+
+      {/* Scan result & stats */}
+      <div className="grid gap-6 md:grid-cols-2">
+        <div className="card">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
+            Latest Scan Result
+          </h2>
+          {result && activeMeta ? (
+            <div className={`space-y-2 rounded-lg border p-6 text-center ${activeMeta.classes}`}>
+              {activeMeta.icon}
+              <p className="text-lg font-bold">{activeMeta.label}</p>
+              {result.ticketCode && (
+                <p className="font-mono text-sm">Ticket: {result.ticketCode}</p>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-lg bg-gray-50 py-10 text-center text-sm text-gray-500">
+              Select an event and validate a ticket to see results here.
+            </div>
+          )}
+        </div>
+
+        <div className="card">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
+            Event Check-in Stats
+          </h2>
+          {!eventId ? (
+            <p className="py-10 text-center text-sm text-gray-500">No event selected.</p>
+          ) : !stats ? (
+            <p className="py-10 text-center text-sm text-gray-500">Loading stats...</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 text-center">
+              <div className="rounded-lg bg-gray-50 p-3">
+                <p className="text-xs text-gray-500">Total Scans</p>
+                <p className="text-xl font-bold text-gray-900">{stats.total}</p>
+              </div>
+              <div className="rounded-lg bg-green-50 p-3">
+                <p className="text-xs text-green-700">Success</p>
+                <p className="text-xl font-bold text-green-800">{stats.success}</p>
+              </div>
+              <div className="rounded-lg bg-amber-50 p-3">
+                <p className="text-xs text-amber-700">Already Used</p>
+                <p className="text-xl font-bold text-amber-800">{stats.alreadyUsed}</p>
+              </div>
+              <div className="rounded-lg bg-red-50 p-3">
+                <p className="text-xs text-red-700">Invalid / Other</p>
+                <p className="text-xl font-bold text-red-800">
+                  {stats.invalid + stats.wrongEvent + stats.cancelled}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

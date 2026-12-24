@@ -1,116 +1,212 @@
-import { Link } from 'react-router-dom';
-import { Ticket } from 'lucide-react';
+import { useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import {
+  Calendar,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  QrCode,
+  ShoppingBag,
+  Ticket,
+  User as UserIcon,
+  X,
+} from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
 
-type LinkClassName = (isActive: boolean) => string;
+function navLinkClass({ isActive }: { isActive: boolean }): string {
+  return cn(
+    'inline-flex items-center gap-1.5 text-sm font-medium transition-colors',
+    isActive ? 'text-indigo-600' : 'text-gray-600 hover:text-gray-900',
+  );
+}
 
-function makeLinkClassName(base: string): LinkClassName {
-  return (isActive: boolean) =>
-    cn(base, isActive ? 'text-indigo-600' : 'text-gray-600 hover:text-gray-900');
+function mobileNavLinkClass({ isActive }: { isActive: boolean }): string {
+  return cn(
+    'flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+    isActive ? 'bg-indigo-50 text-indigo-700' : 'text-gray-700 hover:bg-gray-100',
+  );
 }
 
 export function Navbar() {
-  const token = localStorage.getItem('access_token');
-  const isAuthenticated = !!token;
+  const { user, isAuthenticated, isLoading, logout, hasRole } = useAuth();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const navigate = useNavigate();
 
-  const handleLogout = () => {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
-    localStorage.removeItem('user');
-    window.location.href = '/login';
+  const isOrganizerOrAdmin = hasRole('organizer', 'admin');
+
+  const handleLogout = async () => {
+    setMobileOpen(false);
+    await logout();
+    navigate('/login');
   };
 
-  const homeLinkClass = makeLinkClassName('text-sm font-medium transition-colors');
-  const eventsLinkClass = makeLinkClassName('text-sm font-medium transition-colors');
-  const dashboardLinkClass = makeLinkClassName('text-sm font-medium transition-colors');
-  const ticketsLinkClass = makeLinkClassName('text-sm font-medium transition-colors');
-  const checkinLinkClass = makeLinkClassName('text-sm font-medium transition-colors');
+  const closeMenu = () => setMobileOpen(false);
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-gray-200 bg-white">
-      <div className="flex items-center justify-between px-4 py-3">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold">
+    <header className="sticky top-0 z-50 border-b border-gray-200 bg-white">
+      <nav className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
+        <Link to="/" className="flex items-center gap-2" onClick={closeMenu}>
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 font-bold text-white">
             E
           </div>
-          <h1 className="text-xl font-bold text-gray-900 tracking-tight">EventFlow</h1>
-        </div>
+          <span className="text-xl font-bold tracking-tight text-gray-900">EventFlow</span>
+        </Link>
 
-        <div className="hidden md:flex items-center gap-8">
-          <Link to="/" className={homeLinkClass(true)}>
+        {/* Desktop navigation */}
+        <div className="hidden items-center gap-6 md:flex">
+          <NavLink to="/" end className={navLinkClass}>
             Home
-          </Link>
-          <Link to="/events" className={eventsLinkClass(false)}>
-            <Ticket className="mr-1.5 h-4 w-4" /> Events
-          </Link>
+          </NavLink>
+          <NavLink to="/events" className={navLinkClass}>
+            <Calendar className="h-4 w-4" />
+            Events
+          </NavLink>
           {isAuthenticated && (
             <>
-              <Link to="/organizer/dashboard" className={dashboardLinkClass(false)}>
-                <Ticket className="mr-1.5 h-4 w-4" /> Dashboard
-              </Link>
-              <Link to="/tickets" className={ticketsLinkClass(false)}>
-                <Ticket className="mr-1.5 h-4 w-4" /> My Tickets
-              </Link>
+              <NavLink to="/orders" className={navLinkClass}>
+                <ShoppingBag className="h-4 w-4" />
+                Orders
+              </NavLink>
+              <NavLink to="/tickets" className={navLinkClass}>
+                <Ticket className="h-4 w-4" />
+                Tickets
+              </NavLink>
+              {isOrganizerOrAdmin && (
+                <NavLink to="/organizer/dashboard" className={navLinkClass}>
+                  <LayoutDashboard className="h-4 w-4" />
+                  Dashboard
+                </NavLink>
+              )}
+              <NavLink to="/checkin" className={navLinkClass}>
+                <QrCode className="h-4 w-4" />
+                Check-in
+              </NavLink>
             </>
-          )}
-          {isAuthenticated && (
-            <Link to="/checkin" className={checkinLinkClass(false)}>
-              <Ticket className="mr-1.5 h-4 w-4" /> Check-in
-            </Link>
           )}
         </div>
 
-        <div className="flex items-center gap-4">
-          {isAuthenticated ? (
-            <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-gray-100 text-sm font-medium text-gray-900">
-              <span className="text-sm">{getUserName()}</span>
-              <button
-                onClick={handleLogout}
-                className="flex items-center gap-1 text-red-600 hover:text-red-700"
+        {/* Desktop auth actions */}
+        <div className="hidden items-center gap-3 md:flex">
+          {isLoading ? (
+            <div className="h-8 w-24 animate-pulse rounded-md bg-gray-100" />
+          ) : isAuthenticated && user ? (
+            <div className="flex items-center gap-2">
+              <Link
+                to="/profile"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-gray-200"
               >
+                <UserIcon className="h-4 w-4 text-gray-500" />
+                <span className="max-w-[140px] truncate">{user.name || user.email}</span>
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 hover:text-red-700"
+              >
+                <LogOut className="h-4 w-4" />
                 Sign out
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-3">
-              <button className="text-sm font-medium text-gray-600 hover:text-gray-900">
+            <>
+              <Link
+                to="/login"
+                className="rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 hover:text-gray-900"
+              >
                 Log in
-              </button>
-              <button className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700">
+              </Link>
+              <Link
+                to="/register"
+                className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+              >
                 Sign up
-              </button>
-            </div>
+              </Link>
+            </>
           )}
-          <button
-            className="md:hidden p-2 rounded-md text-gray-400 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            onClick={() => {}}
-            aria-label="Open menu"
-          >
-            <span className="sr-only">Open menu</span>
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 6h16M4 12h16m-7 6h7"
-              />
-            </svg>
-          </button>
         </div>
-      </div>
-    </nav>
+
+        {/* Mobile menu toggle */}
+        <button
+          type="button"
+          className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 md:hidden"
+          onClick={() => setMobileOpen((prev) => !prev)}
+          aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+          aria-expanded={mobileOpen}
+        >
+          {mobileOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+        </button>
+      </nav>
+
+      {/* Mobile navigation drawer */}
+      {mobileOpen && (
+        <div className="border-t border-gray-200 bg-white px-4 py-3 md:hidden">
+          <div className="flex flex-col gap-1">
+            <NavLink to="/" end className={mobileNavLinkClass} onClick={closeMenu}>
+              Home
+            </NavLink>
+            <NavLink to="/events" className={mobileNavLinkClass} onClick={closeMenu}>
+              <Calendar className="h-4 w-4" />
+              Events
+            </NavLink>
+            {isAuthenticated ? (
+              <>
+                <NavLink to="/orders" className={mobileNavLinkClass} onClick={closeMenu}>
+                  <ShoppingBag className="h-4 w-4" />
+                  My Orders
+                </NavLink>
+                <NavLink to="/tickets" className={mobileNavLinkClass} onClick={closeMenu}>
+                  <Ticket className="h-4 w-4" />
+                  My Tickets
+                </NavLink>
+                {isOrganizerOrAdmin && (
+                  <NavLink
+                    to="/organizer/dashboard"
+                    className={mobileNavLinkClass}
+                    onClick={closeMenu}
+                  >
+                    <LayoutDashboard className="h-4 w-4" />
+                    Dashboard
+                  </NavLink>
+                )}
+                <NavLink to="/checkin" className={mobileNavLinkClass} onClick={closeMenu}>
+                  <QrCode className="h-4 w-4" />
+                  Check-in
+                </NavLink>
+                <NavLink to="/profile" className={mobileNavLinkClass} onClick={closeMenu}>
+                  <UserIcon className="h-4 w-4" />
+                  Profile
+                </NavLink>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="mt-1 flex items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sign out
+                </button>
+              </>
+            ) : (
+              <div className="mt-2 flex flex-col gap-2 border-t border-gray-100 pt-3">
+                <Link
+                  to="/login"
+                  onClick={closeMenu}
+                  className="rounded-md border border-gray-300 px-3 py-2 text-center text-sm font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  Log in
+                </Link>
+                <Link
+                  to="/register"
+                  onClick={closeMenu}
+                  className="rounded-md bg-indigo-600 px-3 py-2 text-center text-sm font-medium text-white hover:bg-indigo-700"
+                >
+                  Sign up
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </header>
   );
-}
-
-function getUserName() {
-  try {
-    const user = JSON.parse(localStorage.getItem('user') || '{}');
-    return user.name || user.email;
-  } catch {
-    return '';
-  }
-}
-
-export function Layout({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
 }

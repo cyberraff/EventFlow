@@ -1,33 +1,165 @@
-import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import axios, { type AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 
-function createApi(baseURL: string): AxiosInstance {
-  const instance = axios.create({
-    baseURL,
-    headers: {
-      'Content-Type': 'application/json',
-    },
-  });
+// In-memory access token storage (refresh token lives in httpOnly cookie)
+let accessToken: string | null = null;
+let onAuthExpired: (() => void) | null = null;
 
-  instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-    const token = localStorage.getItem('access_token');
-    if (token && config.headers) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  });
-
-  return instance;
+export function getAccessToken(): string | null {
+  return accessToken;
 }
 
-export const authApi = createApi('/api/v1/auth');
-export const eventsApi = createApi('/api/v1/events');
-export const ordersApi = createApi('/api/v1/orders');
-export const paymentsApi = createApi('/api/v1/payments');
-export const checkinApi = createApi('/api/v1/checkin');
-export const ticketsApi = createApi('/api/v1/tickets');
-export const refundsApi = createApi('/api/v1/refunds');
-export const analyticsApi = createApi('/api/v1/analytics');
-export const adminApi = createApi('/api/v1/admin');
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
 
-const api = createApi('/api/v1');
+export function setOnAuthExpired(handler: (() => void) | null): void {
+  onAuthExpired = handler;
+}
+
+interface RetryableRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
+const SKIP_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
+
+function shouldSkipRefresh(url?: string): boolean {
+  if (!url) return false;
+  return SKIP_REFRESH_PATHS.some((path) => url.includes(path));
+}
+
+// Single-flight refresh promise so concurrent 401s trigger only one /auth/refresh call
+let refreshPromise: Promise<string | null> | null = null;
+
+export const api: AxiosInstance = axios.create({
+  baseURL: '/api/v1',
+  withCredentials: true,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+async function performTokenRefresh(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post('/api/v1/auth/refresh', {}, { withCredentials: true })
+      .then((res) => {
+        const newToken: string | undefined = res.data?.data?.accessToken;
+        if (newToken) {
+          setAccessToken(newToken);
+          return newToken;
+        }
+        setAccessToken(null);
+        return null;
+      })
+      .catch(() => {
+        setAccessToken(null);
+        return null;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  if (accessToken && config.headers) {
+    config.headers.Authorization = `Bearer ${accessToken}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const originalRequest = error.config as RetryableRequestConfig | undefined;
+
+    if (
+      error.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !shouldSkipRefresh(originalRequest.url)
+    ) {
+      originalRequest._retry = true;
+      const newToken = await performTokenRefresh();
+
+      if (newToken) {
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        return api(originalRequest);
+      }
+
+      onAuthExpired?.();
+    }
+
+    return Promise.reject(error);
+  },
+);
+
+// Helper sub-clients mapped to the API's actual mounted paths
+export const authApi = {
+  register: (payload: { name: string; email: string; password: string }) =>
+    api.post('/auth/register', payload),
+  verifyEmail: (token: string) => api.post('/auth/verify-email', { token }),
+  login: (payload: { email: string; password: string }) => api.post('/auth/login', payload),
+  refresh: () => api.post('/auth/refresh', {}),
+  logout: () => api.post('/auth/logout', {}),
+  forgotPassword: (email: string) => api.post('/auth/forgot-password', { email }),
+  resetPassword: (payload: { token: string; password: string }) =>
+    api.post('/auth/reset-password', payload),
+};
+
+// Note: API currently mounts users routes under /api/v1/users (see TASKS.md P1-02)
+export const usersApi = {
+  getMe: () => api.get('/users/me'),
+  updateMe: (payload: { name?: string; email?: string }) => api.patch('/users/me', payload),
+  applyOrganizer: (payload: { businessName: string; phone: string }) =>
+    api.post('/users/organizers/apply', payload),
+};
+
+export const eventsApi = {
+  list: (params?: {
+    search?: string;
+    city?: string;
+    category?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    limit?: number;
+    sortBy?: 'startsAt' | 'title';
+  }) => api.get('/events', { params }),
+  getBySlug: (slug: string) => api.get(`/events/${encodeURIComponent(slug)}`),
+  getStats: (eventId: string) => api.get(`/events/${encodeURIComponent(eventId)}/stats`),
+  checkin: (eventId: string, payload: { qrPayload?: string; code?: string }) =>
+    api.post(`/events/${encodeURIComponent(eventId)}/checkin`, payload),
+  getCheckinStats: (eventId: string) =>
+    api.get(`/events/${encodeURIComponent(eventId)}/checkin/stats`),
+};
+
+export const ordersApi = {
+  create: (payload: {
+    eventId: string;
+    items: Array<{ ticketTypeId: string; quantity: number }>;
+    buyerEmail: string;
+  }) => api.post('/orders', payload),
+  listMine: (params?: { page?: number; limit?: number }) => api.get('/orders', { params }),
+  getById: (orderId: string) => api.get(`/orders/${encodeURIComponent(orderId)}`),
+  cancel: (orderId: string) => api.post(`/orders/${encodeURIComponent(orderId)}/cancel`),
+  pay: (orderId: string) => api.post(`/orders/${encodeURIComponent(orderId)}/pay`),
+  getPaymentStatus: (orderId: string) =>
+    api.get(`/orders/${encodeURIComponent(orderId)}/payment-status`),
+  requestRefund: (orderId: string, payload: { ticketIds: string[]; reason: string }) =>
+    api.post(`/orders/${encodeURIComponent(orderId)}/refund-requests`, payload),
+};
+
+export const ticketsApi = {
+  listMine: () => api.get('/tickets'),
+  getPdfInfo: (ticketId: string) => api.get(`/tickets/${encodeURIComponent(ticketId)}/pdf`),
+};
+
+export const analyticsApi = {
+  getOrganizerStats: () => api.get('/organizer/stats'),
+  getAdminStats: () => api.get('/admin/stats'),
+  getEventStats: (eventId: string) => api.get(`/events/${encodeURIComponent(eventId)}/stats`),
+};
+
 export default api;

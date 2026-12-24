@@ -1,67 +1,127 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Search, SlidersHorizontal } from 'lucide-react';
 import { eventsApi } from '@/lib/api';
 import { EventCard } from '@/components/EventCard';
-import { Loader } from '@/components/Loader';
+import { ErrorMessage, Loader } from '@/components/Loader';
+import { getApiErrorMessage } from '@/lib/utils';
+import type { Event, PaginationMeta } from '@/types';
+
+const PAGE_SIZE = 12;
 
 export function EventsPage() {
+  const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [city, setCity] = useState('');
   const [category, setCategory] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
 
-  const { data: events, isLoading } = useQuery({
-    queryKey: ['events', search, city, category],
+  // Debounce keyword input
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const { data, isLoading, error, isFetching } = useQuery<{
+    events: Event[];
+    meta: PaginationMeta;
+  }>({
+    queryKey: ['events', search, city, category, dateFrom, dateTo, page],
     queryFn: async () => {
-      const res = await eventsApi.get('', { params: { search, city, category } });
-      return res.data.data || [];
+      const params: Record<string, string | number> = { page, limit: PAGE_SIZE };
+      if (search) params.search = search;
+      if (city) params.city = city;
+      if (category) params.category = category;
+      if (dateFrom) params.dateFrom = new Date(`${dateFrom}T00:00:00.000Z`).toISOString();
+      if (dateTo) params.dateTo = new Date(`${dateTo}T23:59:59.999Z`).toISOString();
+
+      const res = await eventsApi.list(params);
+      return {
+        events: Array.isArray(res.data?.data) ? res.data.data : [],
+        meta: res.data?.meta ?? { page, limit: PAGE_SIZE, total: 0, totalPages: 1 },
+      };
     },
   });
 
-  if (isLoading) return <Loader />;
+  const events = data?.events ?? [];
+  const meta = data?.meta;
+  const hasFilters = !!(searchInput || city || category || dateFrom || dateTo);
+
+  const clearFilters = () => {
+    setSearchInput('');
+    setSearch('');
+    setCity('');
+    setCategory('');
+    setDateFrom('');
+    setDateTo('');
+    setPage(1);
+  };
 
   return (
-    <div className="max-w-7xl mx-auto py-8 px-4">
-      <div className="flex items-center justify-between mb-8">
+    <div className="space-y-6">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Discover Events</h1>
-          <p className="text-gray-600 mt-1">Find your next experience</p>
+          <p className="mt-0.5 text-sm text-gray-600">
+            Find your next experience by keyword, city, category, or date
+          </p>
         </div>
-        <Link
-          to="/organizer/dashboard"
-          className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700"
-        >
-          Create Event
-        </Link>
+        {hasFilters && (
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="self-start text-sm font-medium text-indigo-600 hover:text-indigo-700"
+          >
+            Clear filters
+          </button>
+        )}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-4 lg:grid-cols-5 mb-8">
-        <div className="relative">
+      {/* Filters */}
+      <div className="grid gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5">
+        <div className="relative sm:col-span-2 lg:col-span-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
             placeholder="Search events..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="input pl-10"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="input pl-9"
+            aria-label="Search events"
           />
-          <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M21 21l-6-6m2-4a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-          </div>
         </div>
-        <select value={city} onChange={(e) => setCity(e.target.value)} className="input">
+
+        <select
+          value={city}
+          onChange={(e) => {
+            setCity(e.target.value);
+            setPage(1);
+          }}
+          className="input"
+          aria-label="Filter by city"
+        >
           <option value="">All Cities</option>
           <option value="Lagos">Lagos</option>
           <option value="Abuja">Abuja</option>
           <option value="Port Harcourt">Port Harcourt</option>
+          <option value="Ibadan">Ibadan</option>
+          <option value="Enugu">Enugu</option>
         </select>
-        <select value={category} onChange={(e) => setCategory(e.target.value)} className="input">
+
+        <select
+          value={category}
+          onChange={(e) => {
+            setCategory(e.target.value);
+            setPage(1);
+          }}
+          className="input"
+          aria-label="Filter by category"
+        >
           <option value="">All Categories</option>
           <option value="technology">Technology</option>
           <option value="music">Music</option>
@@ -70,33 +130,87 @@ export function EventsPage() {
           <option value="sports">Sports</option>
           <option value="food">Food</option>
         </select>
+
+        <input
+          type="date"
+          value={dateFrom}
+          onChange={(e) => {
+            setDateFrom(e.target.value);
+            setPage(1);
+          }}
+          className="input"
+          aria-label="Start date"
+        />
+
+        <input
+          type="date"
+          value={dateTo}
+          onChange={(e) => {
+            setDateTo(e.target.value);
+            setPage(1);
+          }}
+          className="input"
+          aria-label="End date"
+        />
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {events.length === 0 ? (
-          <div className="col-span-full text-center py-20">
-            <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4">
-              <svg
-                className="w-8 h-8 text-gray-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v1m-6 9h1.264a1 1 0 000-19.999L5.23 16c.27-.603.854-1.043 1.48-1.043H9a1 1 0 011 1z"
-                />
-              </svg>
-            </div>
-            <h3 className="text-lg font-medium text-gray-900">No events found</h3>
-            <p className="text-gray-500 mt-1">Try adjusting your search or filters.</p>
+      {isLoading ? (
+        <Loader />
+      ) : error ? (
+        <ErrorMessage message={getApiErrorMessage(error, 'Failed to load events.')} />
+      ) : events.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-gray-300 bg-white py-16 text-center">
+          <SlidersHorizontal className="mx-auto mb-3 h-10 w-10 text-gray-300" />
+          <h3 className="text-lg font-medium text-gray-900">No events found</h3>
+          <p className="mt-1 text-sm text-gray-500">
+            Try adjusting your search query or clearing your filters.
+          </p>
+          {hasFilters && (
+            <button type="button" onClick={clearFilters} className="btn btn-secondary mt-4">
+              Reset filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between text-sm text-gray-500">
+            <span>
+              Showing {events.length} of {meta?.total ?? events.length} event(s)
+              {isFetching ? ' · Updating...' : ''}
+            </span>
           </div>
-        ) : (
-          events.map((event: any) => <EventCard key={event._id} event={event} />)
-        )}
-      </div>
+
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {events.map((event) => (
+              <EventCard key={event._id} event={event} />
+            ))}
+          </div>
+
+          {meta && meta.totalPages > 1 && (
+            <div className="flex items-center justify-center gap-3 pt-4">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="btn btn-secondary"
+              >
+                Previous
+              </button>
+              <span className="text-sm text-gray-600">
+                Page {meta.page} of {meta.totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
+                disabled={page >= meta.totalPages}
+                className="btn btn-secondary"
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
