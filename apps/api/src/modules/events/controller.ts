@@ -19,6 +19,7 @@ import {
   EventError,
 } from './service';
 import type { AuthenticatedRequest } from '../../middleware/auth';
+import { getUserById } from '../users/data';
 
 // ---------------------------------------------------------------------------
 // POST /events — Organizer create draft
@@ -145,10 +146,9 @@ export async function handleSubmitEvent(
 
     let event;
     if (action === 'publish') {
-      // Check if organizer is trusted for auto-publish (organizerProfile.status === 'approved')
-      const user = req.authUser;
-      const isTrusted = user.roles.includes('organizer');
-      // In v1, admin approval is configurable; for now auto-publish if organizer role exists
+      // Auto-publish only if organizer profile is approved (checked from DB, not token role)
+      const user = await getUserById(req.authUser!.userId);
+      const isTrusted = user?.organizerProfile?.status === 'approved';
       event = await publishEvent(req.params.id, req.authUser.userId, isTrusted);
     } else {
       event = await submitEventForReview(req.params.id, req.authUser.userId);

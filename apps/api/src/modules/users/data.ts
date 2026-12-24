@@ -65,11 +65,6 @@ export async function applyOrganizer(
     status: 'pending',
   };
 
-  // Add organizer role as pending (full role granted on approval)
-  if (!user.roles.includes('organizer')) {
-    user.roles.push('organizer');
-  }
-
   user.status = 'active';
   await user.save();
 

@@ -55,10 +55,12 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
   - `apps/api/src/modules/orders/service.ts`: Validates `eventId`/`ticketTypeId` ObjectIds, verifies event exists & is `published`, merges duplicate line items, loads authoritative `name`/`priceKobo` from DB, enforces event ownership, visibility (`!isHidden`), sale window, and `maxPerOrder`, and sets `platformFeeKobo = 0` for free orders.
   - `apps/web/src/lib/api.ts` & `apps/web/src/pages/EventDetailPage.tsx`: Updated checkout payload to send only `{ ticketTypeId, quantity }`.
   - `apps/api/src/__tests__/orders.test.ts`: Published event in setup, stripped client prices, and added tests for tampered price/name, draft event, duplicate line items exceeding `maxPerOrder`, wrong event ticket type, and closed sale window.
-- [ ] **P0-03 · Fix organizer self-promotion / auto-publish escalation**
+- [x] **P0-03 · Fix organizer self-promotion / auto-publish escalation** *(2026-12-24)*
   - Files: `apps/api/src/modules/users/data.ts`, `apps/api/src/modules/events/controller.ts`, `apps/api/src/modules/events/routes.ts`
-  - Problem: `applyOrganizer` immediately adds `'organizer'` to `user.roles` before admin approval, and `handleSubmitEvent` checks `user.roles.includes('organizer')` for auto-publish. `POST /events` also lacks `authorizeRoles('organizer', 'admin')`.
-  - Done when: Applying only sets `organizerProfile.status = 'pending'` without granting `'organizer'` role; role is granted only on admin approval; auto-publish requires `organizerProfile.status === 'approved'` (from DB, not token role alone); `POST /events` enforces RBAC.
+  - `applyOrganizer` no longer pushes `'organizer'` role; only sets `organizerProfile.status = 'pending'`.
+  - `handleSubmitEvent` auto-publish now checks `organizerProfile.status === 'approved'` from DB (not token role).
+  - `POST /events` enforces `authorizeRoles('organizer', 'admin')`.
+  - Type-check passes.
 - [ ] **P0-04 · Propagate MongoDB `ClientSession` through order & inventory transactions**
   - Files: `apps/api/src/modules/orders/data.ts`, `apps/api/src/modules/orders/service.ts`
   - Problem: `reserveTicketTypeInventory`, `releaseTicketTypeInventory`, `confirmTicketTypeInventory`, and `createOrder` ignore `session`, so aborting a multi-ticket order leaks reserved stock permanently.

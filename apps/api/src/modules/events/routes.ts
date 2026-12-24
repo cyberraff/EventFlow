@@ -19,6 +19,7 @@ import {
 } from './controller';
 import { validate } from '../../middleware/validate';
 import { authenticate } from '../../middleware/auth';
+import { authorizeRoles } from '../../middleware/rbac';
 import {
   createEventSchema,
   updateEventSchema,
@@ -37,7 +38,7 @@ router.get('/', validate(eventListQuerySchema, 'query'), handleListEvents);
 router.get('/:slug', handleGetEvent);
 
 // --- Organizer routes (authenticated) ---
-router.post('/', authenticate, validate(createEventSchema, 'body'), handleCreateEvent);
+router.post('/', authenticate, authorizeRoles('organizer', 'admin'), validate(createEventSchema, 'body'), handleCreateEvent);
 
 router.patch('/:id', authenticate, validate(updateEventSchema, 'body'), handleUpdateEvent);
 
