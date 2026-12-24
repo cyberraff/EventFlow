@@ -176,6 +176,7 @@ export async function createPendingOrder(input: {
       const reserved = await reserveTicketTypeInventory(
         item.ticketTypeId.toString(),
         item.quantity,
+        session,
       );
       if (!reserved) {
         if (!transactionAborted) {
@@ -194,18 +195,21 @@ export async function createPendingOrder(input: {
     const orderNumber = generateOrderNumber();
     const reservationExpiresAt = getReservationExpiry();
 
-    const order = await createOrder({
-      orderNumber,
-      userId: new mongoose.Types.ObjectId(userId),
-      eventId: new mongoose.Types.ObjectId(eventId),
-      items: orderItems,
-      subtotalKobo,
-      platformFeeKobo,
-      totalKobo,
-      status: 'pending',
-      reservationExpiresAt,
-      buyerEmail: buyerEmail.toLowerCase(),
-    });
+    const order = await createOrder(
+      {
+        orderNumber,
+        userId: new mongoose.Types.ObjectId(userId),
+        eventId: new mongoose.Types.ObjectId(eventId),
+        items: orderItems,
+        subtotalKobo,
+        platformFeeKobo,
+        totalKobo,
+        status: 'pending',
+        reservationExpiresAt,
+        buyerEmail: buyerEmail.toLowerCase(),
+      },
+      session,
+    );
 
     await session.commitTransaction();
 
@@ -272,7 +276,7 @@ export async function confirmOrderPayment(
 
     // Confirm inventory: move reserved → sold for each item
     for (const item of order.items) {
-      await confirmTicketTypeInventory(item.ticketTypeId.toString(), item.quantity);
+      await confirmTicketTypeInventory(item.ticketTypeId.toString(), item.quantity, session);
     }
 
     // Mark order as paid

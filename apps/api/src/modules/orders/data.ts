@@ -7,17 +7,21 @@
 
 import { OrderModel, type OrderDocument, type OrderItem } from './model';
 import { TicketTypeModel } from '../events/model';
-import { Types } from 'mongoose';
-import mongoose, { ClientSession } from 'mongoose';
-import { logger } from '../../config/logger';
+import { Types, type ClientSession } from 'mongoose';
 
 // ---------------------------------------------------------------------------
 // Order CRUD
 // ---------------------------------------------------------------------------
 
-export async function createOrder(data: Partial<OrderDocument>): Promise<OrderDocument> {
-  const order = await OrderModel.create(data);
-  return order;
+export async function createOrder(
+  data: Partial<OrderDocument>,
+  session?: ClientSession,
+): Promise<OrderDocument> {
+  if (session) {
+    const [order] = await OrderModel.create([data], { session });
+    return order;
+  }
+  return OrderModel.create(data);
 }
 
 export async function getOrderById(id: string): Promise<OrderDocument | null> {
@@ -74,6 +78,7 @@ export function getReservationExpiry(): Date {
 export async function reserveTicketTypeInventory(
   ticketTypeId: string,
   qty: number,
+  session?: ClientSession,
 ): Promise<boolean> {
   const result = await TicketTypeModel.findOneAndUpdate(
     {
@@ -81,80 +86,33 @@ export async function reserveTicketTypeInventory(
       $expr: { $lte: [{ $add: ['$sold', '$reserved', qty] }, '$capacity'] },
     },
     { $inc: { reserved: qty } },
+    { session },
   );
   return result !== null;
 }
 
-export async function releaseTicketTypeInventory(ticketTypeId: string, qty: number): Promise<void> {
+export async function releaseTicketTypeInventory(
+  ticketTypeId: string,
+  qty: number,
+  session?: ClientSession,
+): Promise<void> {
   await TicketTypeModel.updateOne(
     { _id: new Types.ObjectId(ticketTypeId) },
     { $inc: { reserved: -qty } },
+    { session },
   );
 }
 
-export async function confirmTicketTypeInventory(ticketTypeId: string, qty: number): Promise<void> {
+export async function confirmTicketTypeInventory(
+  ticketTypeId: string,
+  qty: number,
+  session?: ClientSession,
+): Promise<void> {
   await TicketTypeModel.updateOne(
     { _id: new Types.ObjectId(ticketTypeId) },
     { $inc: { reserved: -qty, sold: qty } },
+    { session },
   );
-}
-
-export async function confirmOrderPayment(
-  orderId: string,
-  paystackReference: string,
-): Promise<OrderDocument> {
-  const order = await OrderModel.findById(orderId);
-  if (!order) {
-    throw new Error('Order not found');
-  }
-
-  if (order.status !== 'pending') {
-    throw new Error(`Cannot confirm order in ${order.status} status`);
-  }
-
-  const session: ClientSession = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    for (const item of order.items) {
-      await confirmTicketTypeInventory(item.ticketTypeId.toString(), item.quantity);
-    }
-
-    order.status = 'paid';
-    order.paystackReference = paystackReference;
-    order.paidAt = new Date();
-    await order.save({ session });
-
-    await session.commitTransaction();
-
-    logger.info({ orderId, orderNumber: order.orderNumber, paystackReference }, 'Order paid');
-    return order;
-  } catch (err) {
-    await session.abortTransaction();
-    throw err;
-  } finally {
-    session.endSession();
-  }
-}
-
-export async function cancelPendingOrder(orderId: string): Promise<OrderDocument> {
-  const order = await OrderModel.findById(orderId);
-  if (!order) {
-    throw new Error('Order not found');
-  }
-
-  if (order.status !== 'pending') {
-    throw new Error(`Cannot cancel order in ${order.status} status`);
-  }
-
-  for (const item of order.items) {
-    await releaseTicketTypeInventory(item.ticketTypeId.toString(), item.quantity);
-  }
-
-  order.status = 'expired';
-  await order.save();
-
-  return order;
 }
 
 export type { OrderItem };

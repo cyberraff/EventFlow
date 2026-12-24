@@ -61,10 +61,12 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
   - `handleSubmitEvent` auto-publish now checks `organizerProfile.status === 'approved'` from DB (not token role).
   - `POST /events` enforces `authorizeRoles('organizer', 'admin')`.
   - Type-check passes.
-- [ ] **P0-04 · Propagate MongoDB `ClientSession` through order & inventory transactions**
+- [x] **P0-04 · Propagate MongoDB `ClientSession` through order & inventory transactions** *(2026-12-24)*
   - Files: `apps/api/src/modules/orders/data.ts`, `apps/api/src/modules/orders/service.ts`
-  - Problem: `reserveTicketTypeInventory`, `releaseTicketTypeInventory`, `confirmTicketTypeInventory`, and `createOrder` ignore `session`, so aborting a multi-ticket order leaks reserved stock permanently.
-  - Done when: All transactional data helpers accept optional `session?: ClientSession` and pass it to Mongoose queries/creates; aborting item #2 cleanly rolls back item #1. Also remove duplicate `confirmOrderPayment`/`cancelPendingOrder` functions from `orders/data.ts`.
+  - `reserveTicketTypeInventory`, `releaseTicketTypeInventory`, `confirmTicketTypeInventory`, and `createOrder` now accept an optional `session?: ClientSession` and pass it to their Mongoose queries/creates.
+  - `createPendingOrder` and `confirmOrderPayment` pass the transaction `session` through, so aborting item #2 rolls back item #1 cleanly.
+  - Removed duplicate `confirmOrderPayment` / `cancelPendingOrder` from `orders/data.ts` (unused; service versions are canonical).
+  - Type-check passes.
 - [ ] **P0-05 · Fix atomic cancel/expire race condition & reservation TTL**
   - Files: `apps/api/src/modules/orders/service.ts`, `apps/api/src/modules/orders/data.ts`
   - Problem: `cancelPendingOrder` and `expireOrder` read-check-save instead of atomically transitioning `pending → expired`, allowing double inventory release. `getReservationExpiry()` uses **15 minutes** instead of `RESERVATION_WINDOW_MINUTES` (**10 minutes**).
