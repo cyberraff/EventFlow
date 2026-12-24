@@ -8,6 +8,7 @@
 import { OrderModel, type OrderDocument, type OrderItem } from './model';
 import { TicketTypeModel } from '../events/model';
 import { Types, type ClientSession } from 'mongoose';
+import { RESERVATION_WINDOW_MINUTES } from '@eventflow/shared';
 
 // ---------------------------------------------------------------------------
 // Order CRUD
@@ -67,7 +68,7 @@ export function generateOrderNumber(): string {
 
 export function getReservationExpiry(): Date {
   const expiry = new Date();
-  expiry.setMinutes(expiry.getMinutes() + 15);
+  expiry.setMinutes(expiry.getMinutes() + RESERVATION_WINDOW_MINUTES);
   return expiry;
 }
 

@@ -67,10 +67,11 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
   - `createPendingOrder` and `confirmOrderPayment` pass the transaction `session` through, so aborting item #2 rolls back item #1 cleanly.
   - Removed duplicate `confirmOrderPayment` / `cancelPendingOrder` from `orders/data.ts` (unused; service versions are canonical).
   - Type-check passes.
-- [ ] **P0-05 · Fix atomic cancel/expire race condition & reservation TTL**
+- [x] **P0-05 · Fix atomic cancel/expire race condition & reservation TTL** *(2026-12-24)*
   - Files: `apps/api/src/modules/orders/service.ts`, `apps/api/src/modules/orders/data.ts`
-  - Problem: `cancelPendingOrder` and `expireOrder` read-check-save instead of atomically transitioning `pending → expired`, allowing double inventory release. `getReservationExpiry()` uses **15 minutes** instead of `RESERVATION_WINDOW_MINUTES` (**10 minutes**).
-  - Done when: Both operations atomically claim the order via `findOneAndUpdate({ _id, status: 'pending' }, { $set: { status: 'expired' } })` inside a transaction before releasing stock, and expiry uses `RESERVATION_WINDOW_MINUTES`.
+  - `cancelPendingOrder` and `expireOrder` now atomically claim the order via `findOneAndUpdate({ _id, status: 'pending' }, { $set: { status: 'expired' } })` inside a transaction, passing the session to `releaseTicketTypeInventory`, so inventory can only be released once.
+  - `getReservationExpiry()` now uses `RESERVATION_WINDOW_MINUTES` (10 minutes) instead of a hardcoded 15.
+  - Type-check passes.
 - [ ] **P0-06 · Fix Paystack webhook verification & transaction handling**
   - Files: `apps/api/src/modules/payments/service.ts`, `apps/api/src/app.ts`
   - Problems:

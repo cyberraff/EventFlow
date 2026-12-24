@@ -308,37 +308,68 @@ export async function confirmOrderPayment(
 // ---------------------------------------------------------------------------
 
 export async function cancelPendingOrder(orderId: string, userId: string): Promise<OrderDocument> {
-  const order = await OrderModel.findById(orderId);
-  if (!order) {
+  const existing = await OrderModel.findById(orderId);
+  if (!existing) {
     throw new OrderError('order_not_found', 'Order not found', 404);
   }
 
-  if (order.userId.toString() !== userId) {
+  if (existing.userId.toString() !== userId) {
     throw new OrderError('forbidden', 'You do not own this order', 403);
   }
 
-  if (order.status !== 'pending') {
+  if (existing.status !== 'pending') {
     throw new OrderError(
       'invalid_order_status',
-      `Cannot cancel order in ${order.status} status`,
+      `Cannot cancel order in ${existing.status} status`,
       400,
     );
   }
 
-  // Release reserved inventory (idempotent)
-  for (const item of order.items) {
-    await releaseTicketTypeInventory(item.ticketTypeId.toString(), item.quantity);
+  const session: ClientSession = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    // Atomically claim the order: only one caller can transition pending → expired
+    const order = await OrderModel.findOneAndUpdate(
+      { _id: orderId, status: 'pending' },
+      { $set: { status: 'expired' } },
+      { new: true, session },
+    );
+
+    if (!order) {
+      await session.abortTransaction();
+      throw new OrderError(
+        'invalid_order_status',
+        'Order is no longer pending and cannot be cancelled',
+        400,
+      );
+    }
+
+    // Release reserved inventory within the same transaction
+    for (const item of order.items) {
+      await releaseTicketTypeInventory(item.ticketTypeId.toString(), item.quantity, session);
+    }
+
+    await session.commitTransaction();
+
+    logger.info(
+      { orderId, orderNumber: order.orderNumber, userId },
+      'Pending order cancelled, inventory released',
+    );
+
+    return order;
+  } catch (err) {
+    try {
+      await session.abortTransaction();
+    } catch {
+      // Transaction may already be aborted
+    }
+    if (err instanceof OrderError) throw err;
+    logger.error({ err, orderId }, 'Failed to cancel pending order');
+    throw new OrderError('cancel_failed', 'Failed to cancel order', 500);
+  } finally {
+    session.endSession();
   }
-
-  order.status = 'expired';
-  await order.save();
-
-  logger.info(
-    { orderId, orderNumber: order.orderNumber, userId },
-    'Pending order cancelled, inventory released',
-  );
-
-  return order;
 }
 
 // ---------------------------------------------------------------------------
@@ -347,27 +378,42 @@ export async function cancelPendingOrder(orderId: string, userId: string): Promi
 // ---------------------------------------------------------------------------
 
 export async function expireOrder(orderId: string): Promise<void> {
-  const order = await OrderModel.findById(orderId);
-  if (!order) {
-    logger.warn({ orderId }, 'Order not found for expiry');
-    return;
+  const session: ClientSession = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    // Atomically claim the order: only one caller can transition pending → expired
+    const order = await OrderModel.findOneAndUpdate(
+      { _id: orderId, status: 'pending' },
+      { $set: { status: 'expired' } },
+      { new: true, session },
+    );
+
+    if (!order) {
+      await session.abortTransaction();
+      logger.debug({ orderId }, 'Order not pending or not found, skipping expiry');
+      return;
+    }
+
+    // Release reserved inventory within the same transaction
+    for (const item of order.items) {
+      await releaseTicketTypeInventory(item.ticketTypeId.toString(), item.quantity, session);
+    }
+
+    await session.commitTransaction();
+
+    logger.info({ orderId, orderNumber: order.orderNumber }, 'Order expired, inventory released');
+  } catch (err) {
+    try {
+      await session.abortTransaction();
+    } catch {
+      // Transaction may already be aborted
+    }
+    logger.error({ err, orderId }, 'Failed to expire order');
+    throw err;
+  } finally {
+    session.endSession();
   }
-
-  // Only release if still pending (idempotent guard)
-  if (order.status !== 'pending') {
-    logger.debug({ orderId, status: order.status }, 'Order not pending, skipping expiry');
-    return;
-  }
-
-  // Release reserved inventory
-  for (const item of order.items) {
-    await releaseTicketTypeInventory(item.ticketTypeId.toString(), item.quantity);
-  }
-
-  order.status = 'expired';
-  await order.save();
-
-  logger.info({ orderId, orderNumber: order.orderNumber }, 'Order expired, inventory released');
 }
 
 // ---------------------------------------------------------------------------
