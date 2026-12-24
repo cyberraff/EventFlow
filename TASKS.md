@@ -130,11 +130,11 @@ Make every existing endpoint structurally correct and testable with `mongodb-mem
     - `refundsRoutes` mounted on both `/api/v1/orders` and `/api/v1/refund-requests`, creating unintended overlapping routes.
     - `analyticsRoutes` mounted at `/api/v1/events`, exposing `/events/organizer/stats` and `/events/admin/stats`.
   - Done when: Clean, non-overlapping mount paths matching [docs/openapi.yaml](./docs/openapi.yaml) and the spec.
-- [ ] **P1-03 · Fix `GET /events`, `GET /events/:slug`, and ticket type updates**
+- [~] **P1-03 · Fix `GET /events`, `GET /events/:slug`, and ticket type updates** *(partial — 2026-12-24: `getEventDetail` now attaches non-hidden `ticketTypes`)*
   - Files: `apps/api/src/modules/events/controller.ts`, `apps/api/src/modules/events/service.ts`
   - Problems:
     - `handleListEvents` filters by `city` instead of `'venue.city'`; ignores `search` (`searchPublicEvents`), `dateFrom`/`dateTo`, and `sortBy`.
-    - `handleGetEvent` returns draft/cancelled/suspended events publicly and omits `ticketTypes` / availability.
+    - `handleGetEvent` returns draft/cancelled/suspended events publicly and omits `ticketTypes` / availability. ✅ **ticketTypes now included** via `getEventDetail` (`listTicketTypesByEvent`, filtered to non-hidden). Published-only visibility still pending.
     - `updateEventTicketType` doesn't convert `saleStartsAt`/`saleEndsAt` strings to `Date` and doesn't reject `capacity < sold + reserved`.
   - Done when: Search, `'venue.city'`, category, date range, and pagination all work; public event detail only exposes `published` events (unless owner/admin) and includes non-hidden `ticketTypes` with computed availability.
 - [ ] **P1-04 · Fix analytics revenue aggregation**

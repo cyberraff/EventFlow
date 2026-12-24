@@ -16,8 +16,9 @@ import {
   getTicketTypeById,
   updateTicketType,
   deleteTicketType,
+  listTicketTypesByEvent,
 } from './data';
-import type { EventDocument } from './model';
+import type { EventDocument, TicketTypeDocument } from './model';
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -80,8 +81,17 @@ export async function createDraftEvent(
   } as any);
 }
 
-export async function getEventDetail(slug: string): Promise<EventDocument | null> {
-  return getEventBySlug(slug);
+export async function getEventDetail(
+  slug: string,
+): Promise<(EventDocument & { ticketTypes: TicketTypeDocument[] }) | null> {
+  const event = await getEventBySlug(slug);
+  if (!event) return null;
+
+  const ticketTypes = (await listTicketTypesByEvent(event._id.toString())).filter(
+    (tt) => !tt.isHidden,
+  );
+
+  return Object.assign(event.toObject(), { ticketTypes });
 }
 
 export async function updateDraftEvent(
