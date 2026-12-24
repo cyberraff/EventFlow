@@ -80,13 +80,12 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
   - Webhook mounted with `app.post('/api/v1/webhooks/paystack', ...)`.
   - Duplicate-key race on `webhookEvents` (E11000) is handled gracefully (returns 200-ish processed).
   - Type-check passes.
-- [ ] **P0-07 · Fix QR payload signing/verification & enforce it in check-in**
-  - Files: `apps/api/src/modules/tickets/service.ts`, `apps/api/src/modules/checkin/controller.ts`, `apps/api/src/config/env.ts`
-  - Problems:
-    - `signQrPayload` hashes `${ticketId}.${code}.${eventId}`, while `verifyQrPayload` hashes `${ticketId}.${code}` (missing `eventId`) and uses `!==` instead of `crypto.timingSafeEqual`.
-    - `checkin/controller.ts` skips `verifyQrPayload` entirely and just runs `qrPayload.split('.')[1]`.
-    - Reuses `JWT_ACCESS_SECRET` instead of a dedicated `QR_SIGNING_SECRET` (optional fallback in dev, separate in prod).
-  - Done when: Sign and verify match (including `eventId` binding), use `timingSafeEqual`, reject forged/wrong-event QR payloads _before_ touching the DB, and log invalid scan attempts.
+- [x] **P0-07 · Fix QR payload signing/verification & enforce it in check-in** *(2026-12-24)*
+  - Files: `apps/api/src/modules/tickets/service.ts`, `apps/api/src/modules/checkin/controller.ts`, `apps/api/src/config/env.ts`, `apps/api/.env.example`
+  - `signQrPayload` now produces `ticketId.code.eventId.signature`; `verifyQrPayload` recomputes HMAC over the same `ticketId.code.eventId` message, checks `expectedEventId`, and compares with `crypto.timingSafeEqual` (length-checked).
+  - Dedicated `QR_SIGNING_SECRET` added to env (dev falls back to `JWT_ACCESS_SECRET`; required in production via schema refinement).
+  - `checkin/controller.ts` verifies the QR payload with `verifyQrPayload(qrPayload, eventId)` before any DB lookup, returning `invalid` and logging a warning for forged / wrong-event payloads.
+  - Type-check passes.
 - [ ] **P0-08 · Fix missing resource ownership & RBAC checks across modules**
   - Files:
     - `apps/api/src/modules/orders/controller.ts` (`GET /orders/:id` currently calls `listUserOrders(userId, 1, 1)`!)

@@ -5,6 +5,8 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { validateCheckin, getCheckinStats, CheckinError } from './service';
+import { verifyQrPayload } from '../tickets/service';
+import { logger } from '../../config/logger';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
 // ---------------------------------------------------------------------------
@@ -27,13 +29,20 @@ export async function handleValidateCheckin(
     const { eventId } = req.params;
     const { qrPayload, code } = req.body;
 
-    // If QR payload provided, parse it to extract code (ticketId.code.signature)
     let ticketCode = code;
-    if (qrPayload && !ticketCode) {
-      const parts = qrPayload.split('.');
-      if (parts.length >= 2) {
-        ticketCode = parts[1]; // code is the second part
+
+    if (qrPayload) {
+      // Verify the QR signature before touching the database (reject forged / wrong-event payloads)
+      const verified = verifyQrPayload(qrPayload, eventId);
+      if (!verified) {
+        logger.warn(
+          { eventId, scannedBy: req.authUser.userId },
+          'Rejected invalid or forged QR payload',
+        );
+        res.json({ data: { result: 'invalid' } });
+        return;
       }
+      ticketCode = verified.code;
     }
 
     if (!ticketCode) {

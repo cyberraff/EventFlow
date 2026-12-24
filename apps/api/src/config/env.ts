@@ -5,54 +5,68 @@
 
 import { z } from 'zod';
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  PORT: z
-    .string()
-    .default('4000')
-    .transform((val) => parseInt(val, 10)),
-  API_BASE_URL: z.string().url(),
-  WEB_BASE_URL: z.string().url(),
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+    PORT: z
+      .string()
+      .default('4000')
+      .transform((val) => parseInt(val, 10)),
+    API_BASE_URL: z.string().url(),
+    WEB_BASE_URL: z.string().url(),
 
-  MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
-  REDIS_URL: z.string().min(1, 'REDIS_URL is required'),
+    MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
+    REDIS_URL: z.string().min(1, 'REDIS_URL is required'),
 
-  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
-  JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
-  ACCESS_TOKEN_TTL_SECONDS: z
-    .string()
-    .default('900')
-    .transform((val) => parseInt(val, 10)),
-  REFRESH_TOKEN_TTL_SECONDS: z
-    .string()
-    .default('604800')
-    .transform((val) => parseInt(val, 10)),
+    JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+    JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
+    ACCESS_TOKEN_TTL_SECONDS: z
+      .string()
+      .default('900')
+      .transform((val) => parseInt(val, 10)),
+    REFRESH_TOKEN_TTL_SECONDS: z
+      .string()
+      .default('604800')
+      .transform((val) => parseInt(val, 10)),
 
-  ARGON2_SECRET: z.string().min(1, 'ARGON2_SECRET is required'),
+    // Dedicated HMAC secret for signing QR ticket payloads.
+    // Optional in development (falls back to JWT_ACCESS_SECRET); required in production.
+    QR_SIGNING_SECRET: z.string().min(32).optional(),
 
-  PAYSTACK_SECRET_KEY: z.string().min(1, 'PAYSTACK_SECRET_KEY is required'),
-  PAYSTACK_PUBLIC_KEY: z.string().min(1, 'PAYSTACK_PUBLIC_KEY is required'),
-  PAYSTACK_WEBHOOK_SECRET: z.string().min(1, 'PAYSTACK_WEBHOOK_SECRET is required'),
+    ARGON2_SECRET: z.string().min(1, 'ARGON2_SECRET is required'),
 
-  PLATFORM_FEE_PERCENT: z
-    .string()
-    .default('5')
-    .transform((val) => parseInt(val, 10)),
-  PLATFORM_FEE_FLAT_KOBO: z
-    .string()
-    .default('100')
-    .transform((val) => parseInt(val, 10)),
+    PAYSTACK_SECRET_KEY: z.string().min(1, 'PAYSTACK_SECRET_KEY is required'),
+    PAYSTACK_PUBLIC_KEY: z.string().min(1, 'PAYSTACK_PUBLIC_KEY is required'),
+    PAYSTACK_WEBHOOK_SECRET: z.string().min(1, 'PAYSTACK_WEBHOOK_SECRET is required'),
 
-  EMAIL_PROVIDER: z.enum(['resend', 'brevo', 'mock']).default('mock'),
-  RESEND_API_KEY: z.string().optional(),
-  EMAIL_FROM: z.string().email().default('noreply@eventflow.local'),
+    PLATFORM_FEE_PERCENT: z
+      .string()
+      .default('5')
+      .transform((val) => parseInt(val, 10)),
+    PLATFORM_FEE_FLAT_KOBO: z
+      .string()
+      .default('100')
+      .transform((val) => parseInt(val, 10)),
 
-  CLOUDINARY_CLOUD_NAME: z.string().optional(),
-  CLOUDINARY_API_KEY: z.string().optional(),
-  CLOUDINARY_API_SECRET: z.string().optional(),
+    EMAIL_PROVIDER: z.enum(['resend', 'brevo', 'mock']).default('mock'),
+    RESEND_API_KEY: z.string().optional(),
+    EMAIL_FROM: z.string().email().default('noreply@eventflow.local'),
 
-  SOCKET_IO_CORS_ORIGIN: z.string().default('http://localhost:5173'),
-});
+    CLOUDINARY_CLOUD_NAME: z.string().optional(),
+    CLOUDINARY_API_KEY: z.string().optional(),
+    CLOUDINARY_API_SECRET: z.string().optional(),
+
+    SOCKET_IO_CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  })
+  .superRefine((data, ctx) => {
+    if (data.NODE_ENV === 'production' && !data.QR_SIGNING_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['QR_SIGNING_SECRET'],
+        message: 'QR_SIGNING_SECRET is required in production',
+      });
+    }
+  });
 
 type Env = z.infer<typeof envSchema>;
 

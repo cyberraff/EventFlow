@@ -31,41 +31,66 @@ export class TicketError extends Error {
 
 // ---------------------------------------------------------------------------
 // QR code signing
-// Per spec section 8.3: QR payload = ticketId.code.signature
-// Signature = HMAC(ticketId + eventId, serverSecret)
+// Per spec section 8.3: QR payload = ticketId.code.eventId.signature
+// Signature = HMAC(ticketId.code.eventId, QR_SIGNING_SECRET)
 // ---------------------------------------------------------------------------
 
-export function signQrPayload(ticketId: string, code: string, eventId: string): string {
-  const { JWT_ACCESS_SECRET: serverSecret } = getEnv();
-  const message = `${ticketId}.${code}.${eventId}`;
-  const signature = crypto.createHmac('sha256', serverSecret).update(message).digest('hex');
-  return `${ticketId}.${code}.${signature}`;
+function getQrSigningSecret(): string {
+  const env = getEnv();
+  if (env.QR_SIGNING_SECRET) return env.QR_SIGNING_SECRET;
+  if (env.NODE_ENV === 'production') {
+    throw new Error('QR_SIGNING_SECRET is required in production');
+  }
+  // Development fallback only
+  return env.JWT_ACCESS_SECRET;
 }
 
-export function verifyQrPayload(qrPayload: string): {
+export function signQrPayload(ticketId: string, code: string, eventId: string): string {
+  const message = `${ticketId}.${code}.${eventId}`;
+  const signature = crypto.createHmac('sha256', getQrSigningSecret()).update(message).digest('hex');
+  return `${message}.${signature}`;
+}
+
+export function verifyQrPayload(
+  qrPayload: string,
+  expectedEventId?: string,
+): {
   ticketId: string;
   code: string;
+  eventId: string;
   signature: string;
   valid: boolean;
 } | null {
-  const { JWT_ACCESS_SECRET: serverSecret } = getEnv();
+  const parts = qrPayload.split('.');
+  if (parts.length !== 4) {
+    return null;
+  }
 
-  const [ticketId, code, signature] = qrPayload.split('.');
+  const [ticketId, code, eventId, signature] = parts;
+  if (!ticketId || !code || !eventId || !signature) {
+    return null;
+  }
 
-  if (!ticketId || !code || !signature) {
+  // Reject QR payloads generated for a different event
+  if (expectedEventId && eventId !== expectedEventId) {
     return null;
   }
 
   const expectedSignature = crypto
-    .createHmac('sha256', serverSecret)
-    .update(`${ticketId}.${code}`)
+    .createHmac('sha256', getQrSigningSecret())
+    .update(`${ticketId}.${code}.${eventId}`)
     .digest('hex');
 
-  if (signature !== expectedSignature) {
+  const sigBuf = Buffer.from(signature, 'utf8');
+  const expectedBuf = Buffer.from(expectedSignature, 'utf8');
+  if (sigBuf.length !== expectedBuf.length) {
+    return null;
+  }
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) {
     return null;
   }
 
-  return { ticketId, code, signature, valid: true };
+  return { ticketId, code, eventId, signature, valid: true };
 }
 
 // ---------------------------------------------------------------------------
