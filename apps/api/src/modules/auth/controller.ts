@@ -10,6 +10,7 @@ import {
   login,
   refreshTokens,
   logout,
+  resolveRefreshTokenFamilyId,
   forgotPassword,
   resetPassword,
   AuthError,
@@ -172,8 +173,10 @@ export async function handleLogout(
     const refreshToken = req.cookies?.refreshToken;
 
     if (req.authUser && refreshToken) {
-      // Find the familyId from the token hash — for now revoke all user tokens
-      await logout(req.authUser.userId);
+      const familyId = await resolveRefreshTokenFamilyId(refreshToken);
+      if (familyId) {
+        await logout(req.authUser.userId, familyId);
+      }
     }
 
     res.clearCookie('refreshToken', { path: '/' });

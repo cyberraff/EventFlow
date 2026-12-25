@@ -4,25 +4,21 @@
  * Follows the layering rule: services never touch req or res.
  */
 
-import {
-  UserModel,
-  RefreshTokenModel,
-  type UserDocument,
-  type RefreshTokenDocument,
-} from './model';
+import { UserModel, RefreshTokenModel, type UserDocument } from './model';
 import {
   hashPassword,
   verifyPassword,
   generateRandomToken,
   signAccessToken,
   signRefreshToken,
-  hashToken,
-  verifyTokenHash,
+  hashTokenSha256,
+  verifyToken,
   buildAuthUser,
   generateFamilyId,
   type TokenPair,
 } from './crypto';
 import { logger } from '../../config/logger';
+import { getEnv } from '../../config/env';
 import { Types } from 'mongoose';
 
 // ---------------------------------------------------------------------------
@@ -71,7 +67,7 @@ export async function register(input: {
     passwordHash,
     roles: ['attendee'],
     emailVerified: false,
-    emailVerificationToken: verificationToken,
+    emailVerificationToken: hashTokenSha256(verificationToken),
     emailVerificationExpires: verificationExpires,
     status: 'active',
   });
@@ -87,7 +83,7 @@ export async function register(input: {
 
 export async function verifyEmail(token: string): Promise<UserDocument> {
   const user = await UserModel.findOne({
-    emailVerificationToken: token,
+    emailVerificationToken: hashTokenSha256(token),
     emailVerificationExpires: { $gt: new Date() },
   });
 
@@ -144,7 +140,7 @@ export async function login(input: {
     buildAuthUser({ _id: user._id.toString(), email: user.email, roles: user.roles }),
   );
   const refreshTokenPlain = signRefreshToken({ userId: user._id.toString(), familyId });
-  const refreshTokenHash = await hashToken(refreshTokenPlain);
+  const refreshTokenHash = hashTokenSha256(refreshTokenPlain);
 
   const refreshTokenExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
 
@@ -173,35 +169,44 @@ export async function refreshTokens(input: {
 }): Promise<{ user: UserDocument; tokenPair: TokenPair }> {
   const { refreshToken, userAgent, ip } = input;
 
-  // Find the refresh token record by comparing hashes
-  // We need to find all non-revoked tokens and check each hash
-  const tokens = await RefreshTokenModel.find({
-    revokedAt: { $exists: false },
-    expiresAt: { $gt: new Date() },
-  }).populate('userId');
+  // Look the token up directly by its SHA-256 hash (no O(N) scan)
+  const tokenHash = hashTokenSha256(refreshToken);
+  const matchedToken = await RefreshTokenModel.findOne({ tokenHash }).populate('userId');
 
-  let matchedToken: RefreshTokenDocument | null = null;
-  let matchedUser: UserDocument | null = null;
-
-  for (const token of tokens) {
-    const isMatch = await verifyTokenHash(token.tokenHash, refreshToken);
-    if (isMatch) {
-      matchedToken = token;
-      matchedUser = token.userId as unknown as UserDocument;
-      break;
-    }
-  }
-
-  if (!matchedToken || !matchedUser) {
+  if (!matchedToken) {
     throw new AuthError('invalid_refresh_token', 'Invalid or expired refresh token', 401);
   }
 
-  const user = matchedUser as UserDocument;
-
-  // Reuse detection: if this token family has already been reused (revoked),
-  // revoke the entire family
+  // Reuse detection: a revoked token presented again means the family is compromised
   if (matchedToken.revokedAt) {
-    // Revoke all tokens in this family (potential token theft)
+    await RefreshTokenModel.updateMany(
+      { familyId: matchedToken.familyId },
+      { $set: { revokedAt: new Date() } },
+    );
+    logger.warn(
+      { userId: matchedToken.userId, familyId: matchedToken.familyId },
+      'Refresh token reuse detected — revoking entire token family',
+    );
+    throw new AuthError('token_family_revoked', 'Token family revoked due to reuse detection', 401);
+  }
+
+  if (new Date(matchedToken.expiresAt) <= new Date()) {
+    throw new AuthError('invalid_refresh_token', 'Invalid or expired refresh token', 401);
+  }
+
+  const user = matchedToken.userId as unknown as UserDocument;
+  if (!user || user.status === 'suspended') {
+    throw new AuthError('account_suspended', 'Account is suspended', 403);
+  }
+
+  // Atomically claim the old token so concurrent refreshes cannot both rotate
+  const claimed = await RefreshTokenModel.findOneAndUpdate(
+    { _id: matchedToken._id, revokedAt: { $exists: false } },
+    { $set: { revokedAt: new Date() } },
+    { new: true },
+  );
+
+  if (!claimed) {
     await RefreshTokenModel.updateMany(
       { familyId: matchedToken.familyId },
       { $set: { revokedAt: new Date() } },
@@ -213,33 +218,32 @@ export async function refreshTokens(input: {
     throw new AuthError('token_family_revoked', 'Token family revoked due to reuse detection', 401);
   }
 
-  // Rotate: revoke the old token
-  matchedToken.revokedAt = new Date();
-  matchedToken.replacedBy = generateRandomToken();
-  await matchedToken.save();
-
   // Issue new tokens with the same familyId
-  const newFamilyId = matchedToken.familyId; // Keep same family for rotation chain
+  const familyId = matchedToken.familyId;
   const accessToken = signAccessToken(
     buildAuthUser({ _id: user._id.toString(), email: user.email, roles: user.roles }),
   );
   const refreshTokenPlain = signRefreshToken({
     userId: user._id.toString(),
-    familyId: newFamilyId,
+    familyId,
   });
-  const refreshTokenHash = await hashToken(refreshTokenPlain);
+  const refreshTokenHash = hashTokenSha256(refreshTokenPlain);
   const refreshTokenExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-  await RefreshTokenModel.create({
+  const newToken = await RefreshTokenModel.create({
     userId: user._id,
     tokenHash: refreshTokenHash,
-    familyId: newFamilyId,
+    familyId,
     expiresAt: refreshTokenExpires,
     userAgent,
     ip,
   });
 
-  logger.info({ userId: user._id, email: user.email, familyId: newFamilyId }, 'Tokens rotated');
+  // Point the rotated token at its replacement
+  claimed.replacedBy = newToken._id.toString();
+  await claimed.save();
+
+  logger.info({ userId: user._id, email: user.email, familyId }, 'Tokens rotated');
 
   return { user, tokenPair: { accessToken, refreshToken: refreshTokenPlain } };
 }
@@ -249,14 +253,35 @@ export async function refreshTokens(input: {
 // ---------------------------------------------------------------------------
 
 export async function logout(userId: string, familyId?: string): Promise<void> {
-  const query: any = { userId: new Types.ObjectId(userId) };
-  if (familyId) {
-    query.familyId = familyId;
+  if (!familyId) {
+    // Without a token family we can't scope the logout — do NOT revoke every session.
+    logger.debug({ userId }, 'Logout without a token family — no sessions revoked');
+    return;
   }
 
-  await RefreshTokenModel.updateMany(query, { $set: { revokedAt: new Date() } });
+  await RefreshTokenModel.updateMany(
+    { userId: new Types.ObjectId(userId), familyId },
+    { $set: { revokedAt: new Date() } },
+  );
 
   logger.info({ userId, familyId }, 'User logged out');
+}
+
+/**
+ * Resolve the token family for a refresh token (from the JWT payload, else by hash lookup).
+ */
+export async function resolveRefreshTokenFamilyId(refreshToken: string): Promise<string | null> {
+  try {
+    const decoded = verifyToken(refreshToken, getEnv().JWT_REFRESH_SECRET) as {
+      familyId?: string;
+    };
+    if (decoded?.familyId) return decoded.familyId;
+  } catch {
+    // Invalid/expired JWT — fall back to hash lookup below
+  }
+
+  const record = await RefreshTokenModel.findOne({ tokenHash: hashTokenSha256(refreshToken) });
+  return record?.familyId ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -274,7 +299,7 @@ export async function forgotPassword(email: string): Promise<{ resetToken: strin
   const resetToken = generateRandomToken();
   const resetExpires = new Date(Date.now() + 30 * 60 * 1000); // 30 min
 
-  user.passwordResetToken = resetToken;
+  user.passwordResetToken = hashTokenSha256(resetToken);
   user.passwordResetExpires = resetExpires;
   await user.save();
 
@@ -294,7 +319,7 @@ export async function resetPassword(input: {
   const { token, password } = input;
 
   const user = await UserModel.findOne({
-    passwordResetToken: token,
+    passwordResetToken: hashTokenSha256(token),
     passwordResetExpires: { $gt: new Date() },
   });
 

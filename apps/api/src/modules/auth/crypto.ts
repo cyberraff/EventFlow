@@ -84,9 +84,12 @@ export function verifyToken(token: string, secret: string): any {
 /**
  * Hash a token (e.g. refresh token) before storing in DB.
  * We never store raw tokens — only hashes.
+ *
+ * Uses SHA-256 so tokens can be looked up directly by hash (no O(N) scan).
+ * Safe for high-entropy random tokens (refresh tokens, verification/reset tokens).
  */
-export async function hashToken(token: string): Promise<string> {
-  return argon2.hash(token, { type: argon2.argon2id });
+export function hashTokenSha256(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
 }
 
 /**

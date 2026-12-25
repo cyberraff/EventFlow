@@ -97,15 +97,14 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
     - `apps/api/src/modules/events/service.ts`: `removeTicketType` verifies `ticketType.eventId === eventId`, then rejects when `sold > 0 || reserved > 0`
     - `apps/api/src/app.ts`: added `authorizeRoles('organizer', 'admin')` on `/organizer/stats` and `authorizeRoles('admin')` on `/admin/stats`
   - Type-check passes.
-- [ ] **P0-09 · Fix refresh token reuse detection, performance & logout scoping**
-  - Files: `apps/api/src/modules/auth/service.ts`, `apps/api/src/modules/auth/controller.ts`, `apps/api/src/modules/auth/model.ts`
-  - Problems:
-    - `refreshTokens` queries `{ revokedAt: { $exists: false } }`, making reuse detection dead code.
-    - Iterates through _every_ active token across _all_ users running `argon2.verify()` (O(N) CPU DoS).
-    - `replacedBy` is set to a random string instead of the new token's ID/hash.
-    - `handleLogout` revokes all user sessions instead of the current cookie's token family.
-    - Verification and password reset tokens are stored plaintext in DB.
-  - Done when: Refresh tokens are indexed/looked up by SHA-256 hash (or JWT `familyId` + `jti` lookup), reusing a revoked token revokes the entire `familyId`, `replacedBy` points to the replacement record, logout revokes only that `familyId`, and email/reset tokens are stored hashed.
+- [x] **P0-09 · Fix refresh token reuse detection, performance & logout scoping** *(2026-12-25)*
+  - Files: `apps/api/src/modules/auth/service.ts`, `apps/api/src/modules/auth/controller.ts`, `apps/api/src/modules/auth/crypto.ts`
+  - Refresh tokens are now looked up directly by SHA-256 hash (`hashTokenSha256`), eliminating the O(N) argon2 scan.
+  - Reuse detection works: a revoked token presented again revokes the whole `familyId` (with atomic `findOneAndUpdate` claim to block concurrent double-rotation).
+  - `replacedBy` now points to the replacement token record's `_id`.
+  - `handleLogout` resolves the family from the refresh cookie and revokes only that family (no-op when no family can be resolved).
+  - Email verification and password reset tokens are stored as SHA-256 hashes.
+  - Type-check passes.
 - [ ] **P0-10 · Fix refunds double `startTransaction()` crash & partial refund bugs**
   - Files: `apps/api/src/modules/refunds/service.ts`, `apps/api/src/modules/tickets/data.ts`
   - Problems:
