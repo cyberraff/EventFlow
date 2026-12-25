@@ -27,7 +27,7 @@ export async function handleValidateCheckin(
       return;
     }
 
-    const { eventId } = req.params;
+    const eventId = req.params.id;
     const { qrPayload, code } = req.body;
 
     const access = await canManageEvent(eventId, req.authUser);
@@ -99,7 +99,7 @@ export async function handleGetCheckinStats(
       return;
     }
 
-    const { eventId } = req.params;
+    const eventId = req.params.id;
 
     const access = await canManageEvent(eventId, req.authUser);
     if (!access.event) {

@@ -18,7 +18,8 @@ const checkinSchema = z
     path: ['qrPayload'],
   });
 
-const router = Router();
+// mergeParams so the parent router's `:id` (event ID) is visible via req.params
+const router = Router({ mergeParams: true });
 
 // --- Staff/Organizer routes (authenticated) ---
 // Mounted at /api/v1/events/:id/checkin in app.ts

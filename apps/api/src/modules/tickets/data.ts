@@ -47,10 +47,17 @@ export async function updateTicket(
 export async function validateTicket(
   code: string,
   eventId: string,
+  usedBy?: string,
 ): Promise<TicketDocument | null> {
   return TicketModel.findOneAndUpdate(
     { code, eventId: new Types.ObjectId(eventId), status: 'valid' },
-    { $set: { status: 'used', usedAt: new Date() } },
+    {
+      $set: {
+        status: 'used',
+        usedAt: new Date(),
+        ...(usedBy ? { usedBy: new Types.ObjectId(usedBy) } : {}),
+      },
+    },
     { new: true },
   );
 }

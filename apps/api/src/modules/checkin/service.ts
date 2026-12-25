@@ -44,7 +44,7 @@ async function validateCheckin(input: {
   const { code, eventId, scannedBy } = input;
 
   // 1. Try atomic validation: valid -> used
-  const ticket = await validateTicket(code, eventId);
+  const ticket = await validateTicket(code, eventId, scannedBy);
 
   if (ticket) {
     // Success: ticket marked as used

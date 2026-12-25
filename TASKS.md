@@ -119,10 +119,12 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
 
 Make every existing endpoint structurally correct and testable with `mongodb-memory-server`.
 
-- [ ] **P1-01 · Fix `checkin` router params & `usedBy` persistence**
+- [x] **P1-01 · Fix `checkin` router params & `usedBy` persistence** *(2026-12-25)*
   - Files: `apps/api/src/modules/checkin/routes.ts`, `apps/api/src/modules/checkin/controller.ts`, `apps/api/src/modules/tickets/data.ts`
-  - Problem: `Router()` lacks `{ mergeParams: true }` and controller reads `req.params.eventId` instead of `req.params.id`; `validateTicket` never saves `usedBy`.
-  - Done when: `Router({ mergeParams: true })`, controller uses `req.params.id`, `validateTicket(code, eventId, scannedBy)` sets `usedBy`.
+  - `checkin` router now uses `Router({ mergeParams: true })`.
+  - Controller reads `req.params.id` (event ID from `/events/:id/checkin`).
+  - `validateTicket(code, eventId, usedBy)` now sets `usedBy` on the ticket; `checkin/service.ts` passes `scannedBy`.
+  - Type-check passes.
 - [ ] **P1-02 · Fix route mounting & collisions in `app.ts`**
   - Files: `apps/api/src/app.ts`, `apps/api/src/modules/users/routes.ts`, `apps/api/src/modules/refunds/routes.ts`, `apps/api/src/modules/analytics/routes.ts`
   - Problems:
