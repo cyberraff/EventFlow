@@ -4,7 +4,7 @@
  */
 
 import { TicketModel, type TicketDocument } from './model';
-import { Types } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
 
 // ---------------------------------------------------------------------------
 // Ticket CRUD
@@ -23,8 +23,13 @@ export async function getTicketByCode(code: string): Promise<TicketDocument | nu
   return TicketModel.findOne({ code });
 }
 
-export async function getTicketByOrderId(orderId: string): Promise<TicketDocument[]> {
-  return TicketModel.find({ orderId: new Types.ObjectId(orderId) });
+export async function getTicketByOrderId(
+  orderId: string,
+  session?: ClientSession,
+): Promise<TicketDocument[]> {
+  const query = TicketModel.find({ orderId: new Types.ObjectId(orderId) });
+  if (session) query.session(session);
+  return query;
 }
 
 export async function updateTicket(
@@ -50,9 +55,24 @@ export async function validateTicket(
   );
 }
 
-export async function cancelTicketsByOrder(orderId: string): Promise<void> {
+export async function cancelTicketsByOrder(
+  orderId: string,
+  session?: ClientSession,
+): Promise<void> {
   await TicketModel.updateMany(
     { orderId: new Types.ObjectId(orderId), status: 'valid' },
     { $set: { status: 'cancelled' } },
+    { session },
+  );
+}
+
+export async function cancelTicketsByIds(
+  ticketIds: Types.ObjectId[],
+  session?: ClientSession,
+): Promise<void> {
+  await TicketModel.updateMany(
+    { _id: { $in: ticketIds }, status: 'valid' },
+    { $set: { status: 'refunded' } },
+    { session },
   );
 }

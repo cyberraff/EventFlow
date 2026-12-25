@@ -105,14 +105,13 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
   - `handleLogout` resolves the family from the refresh cookie and revokes only that family (no-op when no family can be resolved).
   - Email verification and password reset tokens are stored as SHA-256 hashes.
   - Type-check passes.
-- [ ] **P0-10 · Fix refunds double `startTransaction()` crash & partial refund bugs**
-  - Files: `apps/api/src/modules/refunds/service.ts`, `apps/api/src/modules/tickets/data.ts`
-  - Problems:
-    - `decideRefund` calls `session.startTransaction()` twice (lines ~206 and ~209) — crashes every refund approval.
-    - `requestRefund` validation loop is inverted (rejects valid partial refunds with `ticket_not_in_order` and fails to catch foreign ticket IDs).
-    - `cancelTicketsByOrder` cancels _all_ order tickets instead of only `refund.ticketIds`, ignores `session`, and marks order `refunded` even for partial refunds.
-    - Calls external Paystack HTTP refund API _inside_ the MongoDB transaction.
-  - Done when: `requestRefund` validates every requested `ticketId` belongs to the order and is `valid` (not used/refunded/already requested), external Paystack call runs outside DB transaction (with `processing` status), only `refund.ticketIds` are cancelled/refunded with `session`, and order status becomes `partially_refunded` or `refunded` accurately.
+- [x] **P0-10 · Fix refunds double `startTransaction()` crash & partial refund bugs** *(2026-12-25)*
+  - Files: `apps/api/src/modules/refunds/service.ts`, `apps/api/src/modules/refunds/data.ts`, `apps/api/src/modules/tickets/data.ts`
+  - `decideRefund`: single transaction only (removed duplicate `startTransaction`), external Paystack refund API called outside the DB transaction while refund is `processing`.
+  - `requestRefund`: fixed validation — every requested ticketId must belong to the order and be `valid` (rejects used/refunded, non-valid, and already-requested tickets), deduplicates ticketIds.
+  - `cancelTicketsByIds` (new, session-aware) marks only `refund.ticketIds` as `refunded`; order status becomes `partially_refunded` or `refunded` based on remaining valid tickets.
+  - `listRefundsByOrder` added to detect duplicate refund requests.
+  - Type-check passes.
 
 ---
 

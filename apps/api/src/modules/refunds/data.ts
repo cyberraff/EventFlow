@@ -58,4 +58,8 @@ export async function listPendingRefunds(): Promise<RefundDocument[]> {
   return RefundModel.find({ status: 'requested' }).sort({ createdAt: 1 });
 }
 
+export async function listRefundsByOrder(orderId: string): Promise<RefundDocument[]> {
+  return RefundModel.find({ orderId: new Types.ObjectId(orderId) });
+}
+
 export type { RefundDocument };

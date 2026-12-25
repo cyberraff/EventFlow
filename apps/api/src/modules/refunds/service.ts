@@ -16,11 +16,12 @@ import {
   listRefundsByEvent,
   listRefundsByUser,
   listPendingRefunds,
+  listRefundsByOrder,
   getRefundById,
   type RefundDocument,
 } from './data';
 import { getOrderById } from '../orders/data';
-import { cancelTicketsByOrder, getTicketByOrderId } from '../tickets/data';
+import { cancelTicketsByIds, getTicketByOrderId } from '../tickets/data';
 import { getEventById } from '../events/data';
 import { getEnv } from '../../config/env';
 import { logger } from '../../config/logger';
@@ -127,15 +128,28 @@ export async function requestRefund(input: {
     throw new RefundError('refund_not_allowed', policyCheck.reason!, 400);
   }
 
-  // Validate tickets belong to this order and are not used
-  const tickets = await getTicketByOrderId(orderId);
-  const ticketIdSet = new Set(ticketIds.map((id) => id));
+  // Validate every requested ticket belongs to this order and is refundable
+  const uniqueTicketIds = Array.from(new Set(ticketIds));
+  const orderTickets = await getTicketByOrderId(orderId);
+  const ticketById = new Map(orderTickets.map((t) => [t._id.toString(), t]));
 
-  for (const ticket of tickets) {
-    if (!ticketIdSet.has(ticket._id.toString())) {
+  // Reject tickets that already have an active/completed refund request
+  const existingRefunds = await listRefundsByOrder(orderId);
+  const alreadyRequested = new Set<string>();
+  for (const existing of existingRefunds) {
+    if (['requested', 'approved', 'processing', 'completed'].includes(existing.status)) {
+      for (const id of existing.ticketIds) {
+        alreadyRequested.add(id.toString());
+      }
+    }
+  }
+
+  for (const ticketId of uniqueTicketIds) {
+    const ticket = ticketById.get(ticketId);
+    if (!ticket) {
       throw new RefundError(
         'ticket_not_in_order',
-        `Ticket ${ticket.code} does not belong to this order`,
+        `Ticket ${ticketId} does not belong to this order`,
         400,
       );
     }
@@ -153,19 +167,33 @@ export async function requestRefund(input: {
         400,
       );
     }
+    if (ticket.status !== 'valid') {
+      throw new RefundError(
+        'ticket_not_refundable',
+        `Ticket ${ticket.code} is not eligible for a refund`,
+        400,
+      );
+    }
+    if (alreadyRequested.has(ticketId)) {
+      throw new RefundError(
+        'refund_already_requested',
+        `Ticket ${ticket.code} already has a refund request`,
+        400,
+      );
+    }
   }
 
   // Use order subtotal as the refund basis for the selected tickets
   // For partial refunds, we prorate based on quantity
   const totalQuantity = order.items.reduce((sum, item) => sum + item.quantity, 0);
-  const refundedQuantity = ticketIds.length;
+  const refundedQuantity = uniqueTicketIds.length;
 
   const amountKoboFinal = Math.round((order.subtotalKobo * refundedQuantity) / totalQuantity);
 
   const refund = await createRefund({
     orderId: new Types.ObjectId(orderId),
     eventId: order.eventId,
-    ticketIds: ticketIds.map((id) => new Types.ObjectId(id)),
+    ticketIds: uniqueTicketIds.map((id) => new Types.ObjectId(id)),
     amountKobo: amountKoboFinal,
     reason,
     requestedBy: new Types.ObjectId(userId),
@@ -217,66 +245,68 @@ export async function decideRefund(input: {
     return refund;
   }
 
-  // Approve — process Paystack refund
+  // Approve — process the Paystack refund first, outside any DB transaction
   refund.status = 'processing';
   refund.decidedBy = new Types.ObjectId(decidedBy);
   refund.decidedAt = new Date();
   await refund.save();
 
+  // Get order and payment for Paystack refund
+  const order = await getOrderById(refund.orderId.toString());
+  if (!order) {
+    refund.status = 'failed';
+    await refund.save();
+    throw new RefundError('order_not_found', 'Order not found', 404);
+  }
+
+  const payment = await getPaymentByReference(order.paystackReference!);
+  if (!payment || payment.status !== 'success') {
+    refund.status = 'failed';
+    await refund.save();
+    throw new RefundError('payment_not_found', 'No successful payment found for this order', 400);
+  }
+
+  // Call Paystack refund API (external call — must NOT run inside a DB transaction)
+  const paystackSecretKey = getEnv().PAYSTACK_SECRET_KEY;
+  const refundResult = await paystackRefund(
+    paystackSecretKey,
+    payment.reference,
+    refund.amountKobo,
+  );
+
+  if (!refundResult.success) {
+    // Mark refund as failed, don't cancel tickets
+    refund.status = 'failed';
+    await refund.save();
+
+    logger.error(
+      {
+        refundId,
+        orderId: refund.orderId,
+        error: refundResult.error,
+      },
+      'Paystack refund failed',
+    );
+    throw new RefundError('refund_failed', refundResult.error || 'Paystack refund failed', 500);
+  }
+
+  // Complete the refund atomically in a transaction
   const session: ClientSession = await mongoose.startSession();
   session.startTransaction();
 
   try {
-    session.startTransaction();
-
-    // Get order and payment for Paystack refund
-    const order = await getOrderById(refund.orderId.toString());
-    if (!order) {
-      await session.abortTransaction();
-      throw new RefundError('order_not_found', 'Order not found', 404);
-    }
-
-    const payment = await getPaymentByReference(order.paystackReference!);
-    if (!payment || payment.status !== 'success') {
-      await session.abortTransaction();
-      throw new RefundError('payment_not_found', 'No successful payment found for this order', 400);
-    }
-
-    // Call Paystack refund API
-    const paystackSecretKey = getEnv().PAYSTACK_SECRET_KEY;
-    const refundResult = await paystackRefund(
-      paystackSecretKey,
-      payment.reference,
-      refund.amountKobo,
-    );
-
-    if (!refundResult.success) {
-      // Mark refund as failed, don't cancel tickets
-      refund.status = 'failed';
-      await refund.save({ session });
-      await session.commitTransaction();
-
-      logger.error(
-        {
-          refundId,
-          orderId: refund.orderId,
-          error: refundResult.error,
-        },
-        'Paystack refund failed',
-      );
-      throw new RefundError('refund_failed', refundResult.error || 'Paystack refund failed', 500);
-    }
+    // Only refund the tickets included in this request
+    await cancelTicketsByIds(refund.ticketIds, session);
 
     // Update refund as completed
     refund.status = 'completed';
     refund.providerRefundId = refundResult.refundId;
     await refund.save({ session });
 
-    // Cancel affected tickets
-    await cancelTicketsByOrder(order._id.toString());
-
-    // Mark order as refunded (or partially_refunded)
-    order.status = 'refunded';
+    // Recompute order status: refunded only when no valid tickets remain
+    const remainingTickets = await getTicketByOrderId(order._id.toString(), session);
+    const hasRemainingValid = remainingTickets.some((t) => t.status === 'valid');
+    order.status = hasRemainingValid ? 'partially_refunded' : 'refunded';
     await order.save({ session });
 
     await session.commitTransaction();
@@ -293,7 +323,11 @@ export async function decideRefund(input: {
 
     return refund;
   } catch (err) {
-    await session.abortTransaction();
+    try {
+      await session.abortTransaction();
+    } catch {
+      // Transaction may already be aborted
+    }
     if (err instanceof RefundError) throw err;
     logger.error({ err, refundId }, 'Refund decision failed');
     throw new RefundError('refund_decision_failed', 'Refund decision failed', 500);
