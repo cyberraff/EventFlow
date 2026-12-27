@@ -161,9 +161,16 @@ Make every existing endpoint structurally correct and testable with `mongodb-mem
   - `npm run lint` now passes with **0 errors** (down from 11)
   - Warnings reduced from 31 → 17 (all remaining are `no-explicit-any` in legacy code)
   - Type-check passes on all 3 workspaces; shared tests 42/42 pass; API tests 23/24 pass
-- [ ] **P1-07 · Consolidate inline Zod schemas into `@eventflow/shared`**
-  - Files: `apps/api/src/modules/orders/routes.ts`, `apps/api/src/modules/users/routes.ts`, `apps/api/src/modules/checkin/routes.ts`, `apps/api/src/modules/refunds/routes.ts`
-  - Done when: Route validation reuses schemas exported from `@eventflow/shared` so web forms and API routes share a single contract.
+- [x] **P1-07 · Consolidate inline Zod schemas into `@eventflow/shared`** _(2026-12-27)_
+  - Files: `packages/shared/src/schemas/auth.ts`, `packages/shared/src/schemas/orders.ts`, `packages/shared/src/schemas/tickets.ts`, `apps/api/src/modules/users/routes.ts`, `apps/api/src/modules/checkin/routes.ts`, `apps/api/src/modules/refunds/routes.ts`, `apps/api/src/modules/orders/routes.ts`
+  - Added `organizerApplySchema` to shared `auth.ts`
+  - Added `checkinBodySchema` (body-only, omits eventId from params) to shared `tickets.ts`
+  - Added `refundRequestBodySchema` (omits orderId) and `refundDecisionBodySchema` (omits refundRequestId) to shared `orders.ts`
+  - `users/routes.ts`: replaced inline `organizerApplySchema` with shared import
+  - `checkin/routes.ts`: replaced inline schema + manual safeParse with shared `checkinBodySchema` + `validate` middleware
+  - `refunds/routes.ts`: replaced inline `refundDecisionSchema` with shared `refundDecisionBodySchema`
+  - `orders/routes.ts`: replaced inline `refundRequestSchema` with shared `refundRequestBodySchema`
+  - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
 
 ---
 

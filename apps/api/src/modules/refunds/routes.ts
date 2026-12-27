@@ -8,13 +8,7 @@ import { handleDecideRefund, handleListPendingRefunds, refundErrorHandler } from
 import { validate } from '../../middleware/validate';
 import { authenticate } from '../../middleware/auth';
 import { authorizeRoles } from '../../middleware/rbac';
-import { z } from 'zod';
-
-// Refund decision schema
-const refundDecisionSchema = z.object({
-  decision: z.enum(['approve', 'reject']),
-  reason: z.string().max(1000, 'Reason must not exceed 1000 characters').optional(),
-});
+import { refundDecisionBodySchema } from '@eventflow/shared';
 
 const router = Router();
 
@@ -23,7 +17,7 @@ const router = Router();
 router.post(
   '/:refundId/decision',
   authenticate,
-  validate(refundDecisionSchema, 'body'),
+  validate(refundDecisionBodySchema, 'body'),
   handleDecideRefund,
 );
 

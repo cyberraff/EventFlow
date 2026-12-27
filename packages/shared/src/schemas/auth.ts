@@ -92,3 +92,20 @@ export const updateProfileSchema = z
   });
 
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+// ---------------------------------------------------------------------------
+// Organizer application (POST /organizers/apply)
+// ---------------------------------------------------------------------------
+
+export const organizerApplySchema = z.object({
+  businessName: z
+    .string({ required_error: 'Business name is required' })
+    .min(2, 'Business name must be at least 2 characters')
+    .max(200, 'Business name must not exceed 200 characters'),
+  phone: z
+    .string({ required_error: 'Phone is required' })
+    .min(5, 'Phone must be at least 5 characters')
+    .max(30, 'Phone must not exceed 30 characters'),
+});
+
+export type OrganizerApplyInput = z.infer<typeof organizerApplySchema>;

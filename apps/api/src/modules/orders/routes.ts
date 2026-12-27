@@ -14,19 +14,7 @@ import {
 import { handleRequestRefund } from '../refunds/controller';
 import { validate } from '../../middleware/validate';
 import { authenticate } from '../../middleware/auth';
-import { createOrderSchema } from '@eventflow/shared';
-import { z } from 'zod';
-
-// Refund request schema
-const refundRequestSchema = z.object({
-  ticketIds: z
-    .array(z.string().min(1, 'Ticket ID must not be empty'))
-    .min(1, 'At least one ticket ID is required'),
-  reason: z
-    .string({ required_error: 'Reason is required' })
-    .min(10, 'Reason must be at least 10 characters')
-    .max(1000, 'Reason must not exceed 1000 characters'),
-});
+import { createOrderSchema, refundRequestBodySchema } from '@eventflow/shared';
 
 const router = Router();
 
@@ -43,7 +31,7 @@ router.post('/:id/cancel', authenticate, handleCancelOrder);
 router.post(
   '/:orderId/refund-requests',
   authenticate,
-  validate(refundRequestSchema, 'body'),
+  validate(refundRequestBodySchema, 'body'),
   handleRequestRefund,
 );
 

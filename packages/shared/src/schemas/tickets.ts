@@ -36,6 +36,24 @@ export const checkinSchema = z
 export type CheckinInput = z.infer<typeof checkinSchema>;
 
 // ---------------------------------------------------------------------------
+// Check-in body validation (POST /events/:id/checkin)
+// eventId comes from route params, so body only validates qrPayload/code
+// ---------------------------------------------------------------------------
+
+export const checkinBodySchema = z
+  .object({
+    // Either a full QR payload or a raw ticket code
+    qrPayload: z.string().optional(),
+    code: ticketCodeSchema.optional(),
+  })
+  .refine((data) => data.qrPayload || data.code, {
+    message: 'Either qrPayload or code is required',
+    path: ['qrPayload'],
+  });
+
+export type CheckinBodyInput = z.infer<typeof checkinBodySchema>;
+
+// ---------------------------------------------------------------------------
 // Attendee list query (GET /events/:id/attendees)
 // ---------------------------------------------------------------------------
 

@@ -82,6 +82,15 @@ export const refundRequestSchema = z.object({
 export type RefundRequestInput = z.infer<typeof refundRequestSchema>;
 
 // ---------------------------------------------------------------------------
+// Refund request body validation (POST /orders/:id/refund-requests)
+// orderId comes from route params, so body only validates ticketIds/reason
+// ---------------------------------------------------------------------------
+
+export const refundRequestBodySchema = refundRequestSchema.omit({ orderId: true });
+
+export type RefundRequestBodyInput = z.infer<typeof refundRequestBodySchema>;
+
+// ---------------------------------------------------------------------------
 // Refund decision (POST /refund-requests/:id/decision)
 // ---------------------------------------------------------------------------
 
@@ -94,6 +103,15 @@ export const refundDecisionSchema = z.object({
 });
 
 export type RefundDecisionInput = z.infer<typeof refundDecisionSchema>;
+
+// ---------------------------------------------------------------------------
+// Refund decision body validation (POST /refund-requests/:id/decision)
+// refundRequestId comes from route params, so body only validates decision/reason
+// ---------------------------------------------------------------------------
+
+export const refundDecisionBodySchema = refundDecisionSchema.omit({ refundRequestId: true });
+
+export type RefundDecisionBodyInput = z.infer<typeof refundDecisionBodySchema>;
 
 // ---------------------------------------------------------------------------
 // Order list query (GET /orders)
