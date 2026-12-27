@@ -256,8 +256,14 @@ Wire up the stubbed/missing pieces so the entire **register → browse → reser
   - Basic NoSQL injection guard (rejects keys starting with `$` or containing `.` in body/query/params)
   - `GET /api/docs` serves OpenAPI spec (docs/openapi.yaml)
   - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
-- [ ] **P2-08 · Fix `apps/api/src/seed.ts`**
-  - Fix sample order `reservationExpiresAt` (10 min, not 10 hours), actually increment `sold` on the seeded ticket type, create matching `Ticket` documents so check-in/tickets pages work with seed data, and add a `seed:reset` script in `apps/api/package.json` if referenced in comments.
+- [x] **P2-08 · Fix `apps/api/src/seed.ts`** _(2026-12-28)_
+  - Files: `apps/api/src/seed.ts`, `apps/api/package.json`
+  - Fix sample order `reservationExpiresAt` (10 min via `RESERVATION_WINDOW_MINUTES`, not 10 hours)
+  - Actually increment `sold` on the seeded ticket type after order creation
+  - Create matching `Ticket` documents so check-in/tickets pages work with seed data
+  - Added `seed:reset` script (`tsx src/seed.ts --reset`) that drops all collections before seeding
+  - Import `TicketModel` and `generateTicketCode` from tickets module
+  - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
 
 ---
 

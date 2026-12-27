@@ -1,10 +1,10 @@
 /**
  * EventFlow Seed Script
- * Creates an admin, sample organizer, events, and orders for demos and tests.
+ * Creates an admin, sample organizer, events, orders, and tickets for demos and tests.
  *
  * Usage:
  *   npm run seed          # Seed with demo data
- *   npm run seed:reset    # Drop and re-seed
+ *   npm run seed:reset    # Drop all collections and re-seed
  */
 
 import { loadEnv } from './config/env';
@@ -14,13 +14,29 @@ import { UserModel } from './modules/auth/model';
 import { EventModel } from './modules/events/model';
 import { TicketTypeModel } from './modules/events/model';
 import { OrderModel } from './modules/orders/model';
+import { TicketModel } from './modules/tickets/model';
 import { hashPassword } from './modules/auth/crypto';
 import { generateOrderNumber } from './modules/orders/data';
+import { generateTicketCode } from './modules/tickets/service';
+import { RESERVATION_WINDOW_MINUTES } from '@eventflow/shared';
 
-async function seed() {
+async function dropCollections() {
+  await UserModel.deleteMany({});
+  await EventModel.deleteMany({});
+  await TicketTypeModel.deleteMany({});
+  await OrderModel.deleteMany({});
+  await TicketModel.deleteMany({});
+  logger.info('🗑️  All collections dropped');
+}
+
+async function seed(reset = false) {
   try {
     loadEnv();
     await connectDB();
+
+    if (reset) {
+      await dropCollections();
+    }
 
     logger.info('🌱 Starting seed...');
 
@@ -253,13 +269,31 @@ async function seed() {
         platformFeeKobo: Math.round((standardType.priceKobo * 2 * 5) / 100) + 100,
         totalKobo: standardType.priceKobo * 2,
         status: 'paid',
-        reservationExpiresAt: new Date(Date.now() + 10 * 60 * 60 * 1000),
+        reservationExpiresAt: new Date(Date.now() + RESERVATION_WINDOW_MINUTES * 60 * 1000),
         paystackReference: `evtflow_${generateOrderNumber()}_${Date.now()}`,
         paidAt: new Date(),
         buyerEmail: 'attendee@example.com',
       });
 
+      // Increment sold on the ticket type
+      await TicketTypeModel.findByIdAndUpdate(standardType._id, {
+        $inc: { sold: 2 },
+      });
+
+      // Create matching Ticket documents so check-in/tickets pages work
+      for (let i = 0; i < 2; i++) {
+        await TicketModel.create({
+          eventId: firstEvent._id,
+          ticketTypeId: standardType._id,
+          ownerId: attendee._id,
+          code: await generateTicketCode(),
+          status: 'valid',
+        });
+      }
+
       logger.info(`✅ Sample order created: ${order.orderNumber}`);
+      logger.info(`✅ Ticket type sold incremented: ${standardType.name}`);
+      logger.info(`✅ Sample tickets created for check-in`);
     }
 
     logger.info('✅ Seed complete!');
@@ -276,4 +310,5 @@ async function seed() {
   }
 }
 
-seed();
+const isReset = process.argv.includes('--reset');
+seed(isReset);
