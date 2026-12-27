@@ -7,13 +7,11 @@ import request from 'supertest';
 import { createApp } from '../app';
 import { connectDB, disconnectDB } from '../config/db';
 import { loadEnv } from '../config/env';
-import { logger } from '../config/logger';
 import { setupTestDB, teardownTestDB } from '../test/setup';
 import { UserModel } from '../modules/auth/model';
 
 describe('Auth Module Integration Tests', () => {
   let app: ReturnType<typeof createApp>;
-  let accessToken: string;
 
   beforeAll(async () => {
     await setupTestDB();
@@ -35,6 +33,8 @@ describe('Auth Module Integration Tests', () => {
     await UserModel.deleteMany({ email: /^unverified@/ });
     await UserModel.deleteMany({ email: /^logintest@/ });
     await UserModel.deleteMany({ email: /^dup@/ });
+    await UserModel.deleteMany({ email: /^short@/ });
+    await UserModel.deleteMany({ email: /^reset@/ });
   });
 
   // ---------------------------------------------------------------------------
@@ -170,9 +170,6 @@ describe('Auth Module Integration Tests', () => {
       expect(res.body.data.user).toBeDefined();
       expect(res.body.data.user.email).toBe('logintest@example.com');
       expect(res.body.data.user.roles).toContain('attendee');
-
-      // Store tokens for refresh test
-      accessToken = res.body.data.accessToken;
     });
 
     it('should reject unverified email', async () => {
@@ -227,9 +224,19 @@ describe('Auth Module Integration Tests', () => {
   // ---------------------------------------------------------------------------
   describe('POST /auth/forgot-password', () => {
     it('should send reset email for existing user', async () => {
+      // Register and verify the user first (test isolation)
+      await request(app)
+        .post('/api/v1/auth/register')
+        .send({
+          name: 'Reset Existing',
+          email: 'reset@example.com',
+          password: 'password123',
+        })
+        .expect(201);
+
       const res = await request(app)
         .post('/api/v1/auth/forgot-password')
-        .send({ email: 'logintest@example.com' })
+        .send({ email: 'reset@example.com' })
         .expect(200);
 
       expect(res.body.data.message).toContain('reset link has been sent');

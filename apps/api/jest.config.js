@@ -8,6 +8,6 @@ module.exports = {
   moduleNameMapper: {
     '^@eventflow/shared$': '<rootDir>/../../packages/shared/src/index.ts',
   },
-  testTimeout: 30000,
+  testTimeout: 120000,
   forceExit: true,
 };
