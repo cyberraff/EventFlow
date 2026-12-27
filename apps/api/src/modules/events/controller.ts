@@ -12,6 +12,7 @@ import {
   publishEvent,
   cancelEventByOrganizer,
   listPublicEvents,
+  searchPublicEvents,
   addTicketType,
   updateEventTicketType,
   removeTicketType,
@@ -55,14 +56,44 @@ export async function handleListEvents(
   next: NextFunction,
 ): Promise<void> {
   try {
+    const query = req.query as unknown as {
+      city?: string;
+      category?: string;
+      search?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      sortBy?: 'startsAt' | 'title';
+      page?: string;
+      limit?: string;
+    };
+
     const filter: Record<string, unknown> = {};
-    if (req.query.city) filter.city = req.query.city;
-    if (req.query.category) filter.category = req.query.category;
+    if (query.city) filter['venue.city'] = query.city;
+    if (query.category) filter.category = query.category;
 
-    const page = req.query.page ? parseInt(String(req.query.page), 10) : 1;
-    const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : 20;
+    const dateFilter: Record<string, unknown> = {};
+    if (query.dateFrom) dateFilter.$gte = new Date(query.dateFrom);
+    if (query.dateTo) dateFilter.$lte = new Date(query.dateTo);
+    if (Object.keys(dateFilter).length > 0) {
+      filter.startsAt = dateFilter;
+    }
 
-    const { events, total } = await listPublicEvents(filter, page, limit);
+    const page = query.page ? parseInt(query.page, 10) : 1;
+    const limit = query.limit ? parseInt(query.limit, 10) : 20;
+    const sortBy: 'startsAt' | 'title' = query.sortBy === 'title' ? 'title' : 'startsAt';
+
+    let events: unknown[];
+    let total: number;
+    if (query.search) {
+      const result = await searchPublicEvents(query.search, filter, page, limit, sortBy);
+      events = result.events;
+      total = result.total;
+    } else {
+      const result = await listPublicEvents(filter, page, limit, sortBy);
+      events = result.events;
+      total = result.total;
+    }
+
     res.json({
       data: events,
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
@@ -83,7 +114,7 @@ export async function handleGetEvent(
 ): Promise<void> {
   try {
     const event = await getEventDetail(req.params.slug);
-    if (!event) {
+    if (!event || event.status !== 'published') {
       res.status(404).json({
         error: { code: 'not_found', message: 'Event not found' },
       });

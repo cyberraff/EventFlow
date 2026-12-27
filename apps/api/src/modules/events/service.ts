@@ -211,6 +211,7 @@ export async function listPublicEvents(
   filter: Record<string, unknown>,
   page: number,
   limit: number,
+  sortBy: 'startsAt' | 'title' = 'startsAt',
 ): Promise<{ events: EventDocument[]; total: number }> {
   // Only published, future events appear publicly
   const now = new Date();
@@ -219,7 +220,7 @@ export async function listPublicEvents(
     status: 'published',
     startsAt: { $gt: now },
   };
-  return listEvents(publicFilter, page, limit);
+  return listEvents(publicFilter, page, limit, sortBy);
 }
 
 export async function searchPublicEvents(
@@ -227,6 +228,7 @@ export async function searchPublicEvents(
   filter: Record<string, unknown>,
   page: number,
   limit: number,
+  sortBy: 'startsAt' | 'title' = 'startsAt',
 ): Promise<{ events: EventDocument[]; total: number }> {
   const now = new Date();
   const publicFilter: Record<string, unknown> = {
@@ -234,7 +236,7 @@ export async function searchPublicEvents(
     status: 'published',
     startsAt: { $gt: now },
   };
-  return searchEvents(searchTerm, publicFilter, page, limit);
+  return searchEvents(searchTerm, publicFilter, page, limit, sortBy);
 }
 
 // ---------------------------------------------------------------------------
@@ -304,7 +306,20 @@ export async function updateEventTicketType(
     throw new EventError('forbidden', 'Ticket type does not belong to this event', 403);
   }
 
-  return updateTicketType(ticketTypeId, updates as any);
+  const updateData: Record<string, unknown> = { ...updates };
+  if (updates.saleStartsAt) updateData.saleStartsAt = new Date(updates.saleStartsAt);
+  if (updates.saleEndsAt) updateData.saleEndsAt = new Date(updates.saleEndsAt);
+
+  // Reject capacity lower than sold + reserved
+  if (updates.capacity !== undefined && updates.capacity < ticketType.sold + ticketType.reserved) {
+    throw new EventError(
+      'capacity_too_low',
+      'Capacity cannot be less than sold + reserved tickets',
+      400,
+    );
+  }
+
+  return updateTicketType(ticketTypeId, updateData as any);
 }
 
 export async function removeTicketType(

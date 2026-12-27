@@ -58,10 +58,12 @@ export async function listEvents(
   filter: Record<string, unknown>,
   page: number,
   limit: number,
+  sortBy: 'startsAt' | 'title' = 'startsAt',
 ): Promise<{ events: EventDocument[]; total: number }> {
   const skip = (page - 1) * limit;
+  const sort: Record<string, 1> = sortBy === 'title' ? { title: 1 } : { startsAt: 1 };
   const [events, total] = await Promise.all([
-    EventModel.find(filter).sort({ startsAt: 1 }).skip(skip).limit(limit),
+    EventModel.find(filter).sort(sort).skip(skip).limit(limit),
     EventModel.countDocuments(filter),
   ]);
   return { events, total };
@@ -72,15 +74,17 @@ export async function searchEvents(
   filter: Record<string, unknown>,
   page: number,
   limit: number,
+  sortBy: 'startsAt' | 'title' = 'startsAt',
 ): Promise<{ events: EventDocument[]; total: number }> {
   const skip = (page - 1) * limit;
   const textFilter = {
     ...filter,
     $text: { $search: searchTerm },
   };
+  const sort: Record<string, 1> = sortBy === 'title' ? { title: 1 } : { startsAt: 1 };
   const [events, total] = await Promise.all([
     EventModel.find(textFilter, { score: { $meta: 'textScore' } })
-      .sort({ startsAt: 1 })
+      .sort(sort)
       .skip(skip)
       .limit(limit),
     EventModel.countDocuments(textFilter),

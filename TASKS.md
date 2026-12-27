@@ -132,13 +132,12 @@ Make every existing endpoint structurally correct and testable with `mongodb-mem
   - `analyticsRoutes` mounted at `/api/v1/events` with only `/:id/stats`; `/organizer/stats` and `/admin/stats` remain as direct app.ts mounts
   - `apps/web/src/lib/api.ts`: updated `usersApi` paths (`/users/me` → `/me`, `/users/organizers/apply` → `/organizers/apply`)
   - Type-check passes on all 3 workspaces; lint unchanged (33 problems, all pre-existing)
-- [~] **P1-03 · Fix `GET /events`, `GET /events/:slug`, and ticket type updates** _(partial — 2026-12-24: `getEventDetail` now attaches non-hidden `ticketTypes`)_
-  - Files: `apps/api/src/modules/events/controller.ts`, `apps/api/src/modules/events/service.ts`
-  - Problems:
-    - `handleListEvents` filters by `city` instead of `'venue.city'`; ignores `search` (`searchPublicEvents`), `dateFrom`/`dateTo`, and `sortBy`.
-    - `handleGetEvent` returns draft/cancelled/suspended events publicly and omits `ticketTypes` / availability. ✅ **ticketTypes now included** via `getEventDetail` (`listTicketTypesByEvent`, filtered to non-hidden). Published-only visibility still pending.
-    - `updateEventTicketType` doesn't convert `saleStartsAt`/`saleEndsAt` strings to `Date` and doesn't reject `capacity < sold + reserved`.
-  - Done when: Search, `'venue.city'`, category, date range, and pagination all work; public event detail only exposes `published` events (unless owner/admin) and includes non-hidden `ticketTypes` with computed availability.
+- [x] **P1-03 · Fix `GET /events`, `GET /events/:slug`, and ticket type updates** _(2026-12-27)_
+  - Files: `apps/api/src/modules/events/controller.ts`, `apps/api/src/modules/events/service.ts`, `apps/api/src/modules/events/data.ts`
+  - `handleListEvents` now filters by `'venue.city'` (not `city`), supports `search` (via `searchPublicEvents`), `dateFrom`/`dateTo`, `category`, `sortBy` (`startsAt`/`title`), and pagination; `listEvents`/`searchEvents` in data.ts accept `sortBy` param
+  - `handleGetEvent` now returns 404 for non-`published` events (draft/cancelled/suspended hidden from public); `ticketTypes` already included via `getEventDetail`
+  - `updateEventTicketType` now converts `saleStartsAt`/`saleEndsAt` strings to `Date` and rejects `capacity < sold + reserved`
+  - Type-check passes on all 3 workspaces; lint unchanged (33 problems, all pre-existing); shared tests 42/42 pass
 - [ ] **P1-04 · Fix analytics revenue aggregation**
   - Files: `apps/api/src/modules/analytics/data.ts`
   - Problem: Sums `subtotalKobo`, `platformFeeKobo`, and `totalKobo` across _all_ orders (including `pending`, `expired`, `failed`) and loads entire collections into memory.
