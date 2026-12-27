@@ -29,7 +29,10 @@ import {
   getPaymentByOrderId,
 } from './data';
 import { confirmOrderPayment } from '../orders/service';
-import { getOrderById } from '../orders/data';
+import { getOrderById, reserveTicketTypeInventory, getReservationExpiry } from '../orders/data';
+import { getEventById } from '../events/data';
+import { getUserById } from '../users/data';
+import { issueTicketsForOrder } from '../tickets/service';
 import { logger } from '../../config/logger';
 
 // ---------------------------------------------------------------------------
@@ -105,6 +108,33 @@ async function paystackVerify(
     paidAt: data.data.paid_at,
     customer: data.data.customer,
     metadata: data.data.metadata,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Paystack refund (auto-refund for expired reservation + late payment)
+// ---------------------------------------------------------------------------
+
+async function paystackRefund(
+  secretKey: string,
+  reference: string,
+  amount: number,
+): Promise<{ status: string; reference: string }> {
+  const response = await fetch(`${PAYSTACK_BASE_URL}/refund`, {
+    method: 'POST',
+    headers: paystackHeaders(secretKey),
+    body: JSON.stringify({ transaction: reference, amount }),
+  });
+
+  const data = await response.json();
+
+  if (!data.status) {
+    throw new Error(data.message || 'Paystack refund failed');
+  }
+
+  return {
+    status: data.data.status,
+    reference: data.data.reference,
   };
 }
 
@@ -189,13 +219,52 @@ export async function initializePayment(input: {
     );
   }
 
-  // Idempotent: if payment already initialized, return existing reference
+  // Idempotent: if payment already initialized, re-initialize with a fresh reference
   const existingPayment = await getPaymentByOrderId(orderId);
   if (existingPayment && existingPayment.status === 'initialized') {
+    // Cleanly re-initialize: generate fresh reference and update the payment record
+    const reference = `evtflow_${order.orderNumber}_${Date.now()}`;
+
+    const amountKobo = order.totalKobo;
+
+    const paystackInit = await paystackInitialize(paystackSecretKey, {
+      email: order.buyerEmail,
+      amount: amountKobo,
+      reference,
+      callback_url: callbackUrl,
+      metadata: JSON.stringify({
+        order_id: orderId,
+        order_number: order.orderNumber,
+        event_id: order.eventId.toString(),
+        user_id: order.userId.toString(),
+      }),
+      subaccount: input.organizerSubaccountCode,
+      transaction_charge:
+        input.platformFeeKobo !== undefined && input.platformFeeKobo > 0
+          ? input.platformFeeKobo.toString()
+          : undefined,
+    });
+
+    // Update existing payment record with new reference
+    existingPayment.reference = paystackInit.reference;
+    existingPayment.amountKobo = amountKobo;
+    await existingPayment.save();
+
+    logger.info(
+      {
+        orderId,
+        reference: paystackInit.reference,
+        amountKobo,
+        eventId: order.eventId.toString(),
+        reinitialized: true,
+      },
+      'Paystack payment re-initialized',
+    );
+
     return {
-      authorizationUrl: '', // Would need to re-init; for now return placeholder
-      reference: existingPayment.reference,
-      accessCode: '',
+      authorizationUrl: paystackInit.authorization_url,
+      reference: paystackInit.reference,
+      accessCode: paystackInit.access_code,
     };
   }
 
@@ -203,6 +272,14 @@ export async function initializePayment(input: {
   const reference = `evtflow_${order.orderNumber}_${Date.now()}`;
 
   const amountKobo = order.totalKobo;
+
+  // Fetch organizer's paystack subaccount code from event organizer's profile
+  const event = await getEventById(order.eventId.toString());
+  let organizerSubaccountCode = input.organizerSubaccountCode;
+  if (!organizerSubaccountCode && event) {
+    const organizer = await getUserById(event.organizerId.toString());
+    organizerSubaccountCode = organizer?.organizerProfile?.paystackSubaccountCode;
+  }
 
   const paystackInit = await paystackInitialize(paystackSecretKey, {
     email: order.buyerEmail,
@@ -215,7 +292,7 @@ export async function initializePayment(input: {
       event_id: order.eventId.toString(),
       user_id: order.userId.toString(),
     }),
-    subaccount: input.organizerSubaccountCode,
+    subaccount: organizerSubaccountCode,
     transaction_charge:
       input.platformFeeKobo !== undefined && input.platformFeeKobo > 0
         ? input.platformFeeKobo.toString()
@@ -237,6 +314,8 @@ export async function initializePayment(input: {
       reference: paystackInit.reference,
       amountKobo,
       eventId: order.eventId.toString(),
+      organizerSubaccountCode,
+      platformFeeKobo: input.platformFeeKobo,
     },
     'Paystack payment initialized',
   );
@@ -365,8 +444,57 @@ export async function handlePaystackWebhook(input: {
     session.startTransaction();
 
     try {
+      // Handle expired reservation + late payment: try to re-reserve inventory
+      if (order.status === 'expired') {
+        logger.info({ orderId: order._id, reference }, 'Expired order, attempting re-reservation');
+
+        let allReserved = true;
+        for (const item of order.items) {
+          const reserved = await reserveTicketTypeInventory(
+            item.ticketTypeId.toString(),
+            item.quantity,
+            session,
+          );
+          if (!reserved) {
+            allReserved = false;
+            break;
+          }
+        }
+
+        if (!allReserved) {
+          // Stock unavailable — auto-refund via Paystack
+          try {
+            await paystackRefund(paystackSecretKey, reference, verification.amount);
+          } catch (refundErr) {
+            logger.error(
+              { err: refundErr, reference, amount: verification.amount },
+              'Auto-refund failed for expired order',
+            );
+          }
+          await session.abortTransaction();
+          await markWebhookEventProcessed(webhookEvent._id.toString());
+          logger.info(
+            { orderId: order._id, reference },
+            'Order expired, stock unavailable, auto-refunded',
+          );
+          return { eventType, reference, status: 'refunded' };
+        }
+
+        // Re-reservation succeeded — update order back to pending
+        order.status = 'pending';
+        order.reservationExpiresAt = getReservationExpiry();
+        await order.save({ session });
+        logger.info(
+          { orderId: order._id, reference },
+          'Expired order re-reserved, proceeding with payment confirmation',
+        );
+      }
+
       // Confirm payment: move reserved → sold, mark order paid (reuse this transaction)
       await confirmOrderPayment(payment.orderId.toString(), reference, session);
+
+      // Issue tickets for the order
+      await issueTicketsForOrder(payment.orderId.toString(), session);
 
       // Update payment record
       payment.status = 'success';
@@ -389,7 +517,6 @@ export async function handlePaystackWebhook(input: {
       );
 
       // TODO: Emit Socket.IO event to organizer room (event:{id}:organizer)
-      // TODO: Trigger ticket issuance (see tickets module)
       // TODO: Send order confirmation email (see notifications module)
 
       return { eventType, reference, status: 'processed' };

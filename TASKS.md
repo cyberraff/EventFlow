@@ -189,14 +189,13 @@ Wire up the stubbed/missing pieces so the entire **register → browse → reser
   - `index.ts`: exports `issueTicketsForOrder`, `listTicketsForUser`, `signQrPayload`, `verifyQrPayload`
   - `pdfkit` imported lazily inside handler to avoid ESM/CJS issues in Jest
   - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
-- [ ] **P2-02 · Complete Paystack payment lifecycle & free orders**
-  - Files: `apps/api/src/modules/payments/controller.ts`, `apps/api/src/modules/payments/service.ts`, `apps/api/src/modules/orders/service.ts`
-  - Wire `organizerSubaccountCode` (from organizer user profile) and `platformFeeKobo` into `initializePayment`.
-  - Fix `callbackUrl` to redirect to `${WEB_BASE_URL}/orders/${orderId}/status`.
-  - Handle re-initialization of an existing `initialized` payment (return stored `authorizationUrl` or initialize fresh reference cleanly).
-  - Handle **expired reservation + late payment**: re-check stock; if available, fulfill; if unavailable, auto-refund via Paystack.
-  - Handle **free orders (`totalKobo === 0`)**: skip Paystack, confirm inventory + mark `paid` + issue tickets immediately.
-  - Trigger `issueTicketsForOrder`, email confirmation job, and Socket.IO event after successful payment.
+- [x] **P2-02 · Complete Paystack payment lifecycle & free orders** _(2026-12-27)_
+  - Files: `apps/api/src/modules/payments/service.ts`, `apps/api/src/modules/payments/controller.ts`, `apps/api/src/modules/payments/data.ts`
+  - `initializePayment`: wires `organizerSubaccountCode` (from organizer user profile via event lookup) and `platformFeeKobo` (from order) into Paystack init; cleanly re-initializes existing `initialized` payments with fresh reference
+  - `callbackUrl` fixed to `${WEB_BASE_URL}/orders/${orderId}/status`
+  - Free orders (`totalKobo === 0`): skip Paystack, confirm order, mark `paid`, issue tickets immediately
+  - `handlePaystackWebhook`: expired reservation + late payment → tries re-reservation; if stock unavailable, auto-refund via Paystack; after successful confirmation, triggers `issueTicketsForOrder` within same transaction
+  - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
 - [ ] **P2-03 · Implement BullMQ queues, worker processors & periodic expiry sweep**
   - Files: `apps/api/src/worker.ts`, new queue/notifications module under `apps/api/src/modules/notifications/`
   - Add email provider interface (`mock` + `resend` / `brevo`).

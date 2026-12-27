@@ -12,6 +12,10 @@ import {
 } from './service';
 import { getEnv } from '../../config/env';
 import { getOrderAccess } from '../../utils/access';
+import { getEventById } from '../events/data';
+import { getUserById } from '../users/data';
+import { issueTicketsForOrder } from '../tickets/service';
+import { confirmOrderPayment } from '../orders/service';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
 // ---------------------------------------------------------------------------
@@ -55,13 +59,37 @@ export async function handleInitializePayment(
       return;
     }
 
+    // Handle free orders: skip Paystack, confirm inventory + mark paid + issue tickets immediately
+    if (order.totalKobo === 0) {
+      await confirmOrderPayment(orderId, `FREE_${order.orderNumber}`);
+      await issueTicketsForOrder(orderId);
+      res.json({
+        data: {
+          authorizationUrl: null,
+          reference: `FREE_${order.orderNumber}`,
+          accessCode: null,
+          status: 'paid',
+          message: 'Free order confirmed and tickets issued',
+        },
+      });
+      return;
+    }
+
+    // Fetch organizer's paystack subaccount code from event organizer's profile
+    const event = await getEventById(order.eventId.toString());
+    let organizerSubaccountCode: string | undefined;
+    if (event) {
+      const organizer = await getUserById(event.organizerId.toString());
+      organizerSubaccountCode = organizer?.organizerProfile?.paystackSubaccountCode;
+    }
+
     const result = await initializePayment({
       orderId,
       paystackSecretKey: env.PAYSTACK_SECRET_KEY,
       paystackPublicKey: env.PAYSTACK_PUBLIC_KEY,
-      callbackUrl: `${req.protocol}://${req.get('host')}/api/v1/webhooks/paystack/return`,
-      organizerSubaccountCode: undefined, // TODO: Get from organizer profile
-      platformFeeKobo: undefined, // TODO: Calculate from order
+      callbackUrl: `${env.WEB_BASE_URL}/orders/${orderId}/status`,
+      organizerSubaccountCode,
+      platformFeeKobo: order.platformFeeKobo,
     });
 
     res.json({
