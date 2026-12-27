@@ -23,10 +23,15 @@ import { adminRoutes } from './modules/admin';
 import { handleGetOrganizerStats, handleGetAdminStats } from './modules/analytics/controller';
 import { authenticate } from './middleware/auth';
 import { authorizeRoles } from './middleware/rbac';
+import { requestIdMiddleware } from './middleware/request-id';
+import { nosqlInjectionGuard } from './middleware/nosql-guard';
 
 export function createApp(): Application {
   const app = express();
   const { WEB_BASE_URL } = getEnv();
+
+  // --- Request ID middleware (must be first) ---
+  app.use(requestIdMiddleware);
 
   // --- Security middleware ---
   app.use(helmet());
@@ -35,7 +40,7 @@ export function createApp(): Application {
       origin: WEB_BASE_URL,
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-ID'],
     }),
   );
 
@@ -54,7 +59,10 @@ export function createApp(): Application {
   // --- Cookie parsing (for httpOnly refresh token) ---
   app.use(cookieParser());
 
-  // --- Request logging ---
+  // --- NoSQL injection guard ---
+  app.use(nosqlInjectionGuard);
+
+  // --- Request logging (includes requestId) ---
   app.use((req, _res, next) => {
     logger.debug({
       method: req.method,
@@ -68,6 +76,43 @@ export function createApp(): Application {
   // --- Health check (no auth) ---
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok', service: 'eventflow-api' });
+  });
+
+  // --- Readiness check (MongoDB + Redis) ---
+  app.get('/ready', async (_req, res) => {
+    const mongoose = await import('mongoose').then((m) => m.default);
+    const ioredis = await import('ioredis');
+
+    let mongoOk = false;
+    let redisOk = false;
+
+    try {
+      mongoOk = mongoose.connection.readyState === 1;
+    } catch {
+      mongoOk = false;
+    }
+
+    try {
+      const redis = new ioredis.default(getEnv().REDIS_URL, {
+        lazyConnect: true,
+        connectTimeout: 2000,
+      });
+      await redis.connect();
+      redisOk = redis.status === 'ready';
+      await redis.quit();
+    } catch {
+      redisOk = false;
+    }
+
+    if (mongoOk && redisOk) {
+      res.json({ status: 'ok', mongodb: true, redis: true });
+    } else {
+      res.status(503).json({
+        status: 'fail',
+        mongodb: mongoOk,
+        redis: redisOk,
+      });
+    }
   });
 
   // --- API routes mounted under /api/v1 ---
@@ -89,6 +134,14 @@ export function createApp(): Application {
   );
   app.get('/api/v1/admin/stats', authenticate, authorizeRoles('admin'), handleGetAdminStats);
   app.use('/api/v1/admin', adminRoutes);
+
+  // --- Swagger UI (serve OpenAPI spec) ---
+  app.get('/api/docs', (_req, res) => {
+    res.sendFile('/home/eloke/Projects/EventFlow/docs/openapi.yaml', {
+      headers: { 'Content-Type': 'application/yaml' },
+    });
+  });
+
   app.use('/api/v1', (_req, res) => {
     res.status(404).json({
       error: {

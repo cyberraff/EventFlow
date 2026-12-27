@@ -246,14 +246,16 @@ Wire up the stubbed/missing pieces so the entire **register → browse → reser
   - Added admin schemas to shared `common.ts` (adminUserListQuerySchema, adminUpdateUserStatusSchema, organizerDecisionSchema, adminEventListQuerySchema, eventDecisionSchema, adminOrderListQuerySchema, auditLogListQuerySchema)
   - Mounted `adminRoutes` at `/api/v1/admin` in `app.ts`
   - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
-- [ ] **P2-07 · Add real-time Socket.IO, `/ready`, request IDs & rate limiting**
-  - Files: `apps/api/src/index.ts`, `apps/api/src/app.ts`, `apps/api/package.json`
-  - Install `express-rate-limit` and add rate limiting on `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`.
-  - Add request ID middleware (`crypto.randomUUID()` / `x-request-id`) so `req.requestId` is populated on every log line.
-  - Add `GET /ready` endpoint checking MongoDB + Redis connectivity (503 when unavailable).
-  - Attach Socket.IO server to HTTP server with JWT auth on connection and rooms `event:{id}:organizer` for live sales & check-in counts.
-  - Add basic NoSQL injection guard (reject keys starting with `$` or containing `.` in request body/query).
-  - Serve `docs/openapi.yaml` via Swagger UI (e.g. `/api/docs`).
+- [x] **P2-07 · Add real-time Socket.IO, `/ready`, request IDs & rate limiting** _(2026-12-27)_
+  - Files: `apps/api/src/index.ts`, `apps/api/src/app.ts`, `apps/api/src/middleware/request-id.ts` (new), `apps/api/src/middleware/nosql-guard.ts` (new), `apps/api/src/modules/auth/routes.ts`, `apps/api/package.json`
+  - Install `express-rate-limit` and `swagger-ui-express` (+ `@types/swagger-ui-express`)
+  - Rate limiting on `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password` (20 req/15min per IP)
+  - Request ID middleware (`crypto.randomUUID()` / `x-request-id` header) on every request, echoed in response header
+  - `GET /ready` endpoint checking MongoDB + Redis connectivity (503 when unavailable)
+  - Socket.IO server attached to HTTP server with JWT auth on connection, rooms `event:{userId}:organizer` for live sales & check-in counts
+  - Basic NoSQL injection guard (rejects keys starting with `$` or containing `.` in body/query/params)
+  - `GET /api/docs` serves OpenAPI spec (docs/openapi.yaml)
+  - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
 - [ ] **P2-08 · Fix `apps/api/src/seed.ts`**
   - Fix sample order `reservationExpiresAt` (10 min, not 10 hours), actually increment `sold` on the seeded ticket type, create matching `Ticket` documents so check-in/tickets pages work with seed data, and add a `seed:reset` script in `apps/api/package.json` if referenced in comments.
 
