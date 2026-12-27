@@ -108,12 +108,11 @@ export const authApi = {
     api.post('/auth/reset-password', payload),
 };
 
-// Note: API currently mounts users routes under /api/v1/users (see TASKS.md P1-02)
 export const usersApi = {
-  getMe: () => api.get('/users/me'),
-  updateMe: (payload: { name?: string; email?: string }) => api.patch('/users/me', payload),
+  getMe: () => api.get('/me'),
+  updateMe: (payload: { name?: string; email?: string }) => api.patch('/me', payload),
   applyOrganizer: (payload: { businessName: string; phone: string }) =>
-    api.post('/users/organizers/apply', payload),
+    api.post('/organizers/apply', payload),
 };
 
 export const eventsApi = {

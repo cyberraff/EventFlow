@@ -71,14 +71,13 @@ export function createApp(): Application {
 
   // --- API routes mounted under /api/v1 ---
   app.use('/api/v1/auth', authRoutes);
-  app.use('/api/v1/users', usersRoutes);
+  app.use('/api/v1', usersRoutes);
   app.use('/api/v1/events', eventsRoutes);
   app.use('/api/v1/orders', ordersRoutes);
   app.use('/api/v1/orders', paymentsRoutes);
   app.post('/api/v1/webhooks/paystack', handlePaystackWebhook);
   app.use('/api/v1/tickets', ticketsRoutes);
   app.use('/api/v1/events/:id/checkin', checkinRoutes);
-  app.use('/api/v1/orders', refundsRoutes);
   app.use('/api/v1/refund-requests', refundsRoutes);
   app.use('/api/v1/events', analyticsRoutes);
   app.get(

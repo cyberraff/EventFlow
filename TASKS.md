@@ -17,17 +17,17 @@
 
 ## Current Project Snapshot
 
-| Area                              | Status                  | Notes                                                                                                                                                                                                             |
-| --------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Git history                       | Initialized             | Commit `570ec67` on `main` (`origin/main`); `apps/api/.env` confirmed gitignored                                                                                                                                  |
-| TypeScript (`tsc --noEmit`)       | Passing                 | Passes in `packages/shared`, `apps/api`, `apps/web`                                                                                                                                                               |
-| Shared unit tests                 | Passing                 | 2 suites, 42 tests pass (`packages/shared`)                                                                                                                                                                       |
-| API integration tests             | Not runnable out-of-box | `apps/api/src/test/setup.ts` hardcodes `127.0.0.1:27017` instead of `mongodb-memory-server`                                                                                                                       |
-| ESLint                            | Failing                 | **420 problems** (389 errors, 31 warnings; 378 auto-fixable Prettier issues)                                                                                                                                      |
-| API modules                       | 9 / 14 scaffolded       | Present: `auth`, `users`, `events`, `orders`, `payments`, `tickets`, `checkin`, `refunds`, `analytics`. Missing: `admin`, `notifications` (`organizers`/`ticket-types`/`inventory` folded into existing modules). |
-| Frontend pages                    | 13 pages (lint/build OK) | Fixed existing 8 pages + added VerifyEmail, Forgot/ResetPassword, Orders, OrderStatus, Profile; `apps/web` passes `type-check`, `build`, and `lint` (pending `P3-01` deps + `P3-05` organizer/admin pages)          |
-| Worker (`apps/api/src/worker.ts`) | Stub only               | BullMQ `emails`, `refunds`, and `expiry` workers log only                                                                                                                                                         |
-| Docker / CI / E2E                 | Broken / missing        | Duplicate `environment:` key in `docker-compose.yml`, broken Dockerfile context, no GitHub Actions, no Playwright                                                                                                 |
+| Area                              | Status                   | Notes                                                                                                                                                                                                             |
+| --------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Git history                       | Initialized              | Commit `570ec67` on `main` (`origin/main`); `apps/api/.env` confirmed gitignored                                                                                                                                  |
+| TypeScript (`tsc --noEmit`)       | Passing                  | Passes in `packages/shared`, `apps/api`, `apps/web`                                                                                                                                                               |
+| Shared unit tests                 | Passing                  | 2 suites, 42 tests pass (`packages/shared`)                                                                                                                                                                       |
+| API integration tests             | Not runnable out-of-box  | `apps/api/src/test/setup.ts` hardcodes `127.0.0.1:27017` instead of `mongodb-memory-server`                                                                                                                       |
+| ESLint                            | Failing                  | **420 problems** (389 errors, 31 warnings; 378 auto-fixable Prettier issues)                                                                                                                                      |
+| API modules                       | 9 / 14 scaffolded        | Present: `auth`, `users`, `events`, `orders`, `payments`, `tickets`, `checkin`, `refunds`, `analytics`. Missing: `admin`, `notifications` (`organizers`/`ticket-types`/`inventory` folded into existing modules). |
+| Frontend pages                    | 13 pages (lint/build OK) | Fixed existing 8 pages + added VerifyEmail, Forgot/ResetPassword, Orders, OrderStatus, Profile; `apps/web` passes `type-check`, `build`, and `lint` (pending `P3-01` deps + `P3-05` organizer/admin pages)        |
+| Worker (`apps/api/src/worker.ts`) | Stub only                | BullMQ `emails`, `refunds`, and `expiry` workers log only                                                                                                                                                         |
+| Docker / CI / E2E                 | Broken / missing         | Duplicate `environment:` key in `docker-compose.yml`, broken Dockerfile context, no GitHub Actions, no Playwright                                                                                                 |
 
 ---
 
@@ -49,30 +49,30 @@
 
 Fix these **first**. They prevent safe iteration, allow financial/privilege exploits, or break core transactions.
 
-- [x] **P0-01 · Create initial Git commit** *(already completed — commit `570ec67` on `main`; confirmed `apps/api/.env` is not tracked)*
-- [x] **P0-02 · Fix client-supplied ticket pricing in `POST /orders`** *(2026-12-24 — type-check & lint pass; integration test execution pending `P1-05` / live MongoDB replica set)*
+- [x] **P0-01 · Create initial Git commit** _(already completed — commit `570ec67` on `main`; confirmed `apps/api/.env` is not tracked)_
+- [x] **P0-02 · Fix client-supplied ticket pricing in `POST /orders`** _(2026-12-24 — type-check & lint pass; integration test execution pending `P1-05` / live MongoDB replica set)_
   - `apps/api/src/modules/orders/routes.ts`: Replaced inline `createOrderSchema` with shared `createOrderSchema` from `@eventflow/shared` (only `{ eventId, items: [{ ticketTypeId, quantity }], buyerEmail }`).
   - `apps/api/src/modules/orders/service.ts`: Validates `eventId`/`ticketTypeId` ObjectIds, verifies event exists & is `published`, merges duplicate line items, loads authoritative `name`/`priceKobo` from DB, enforces event ownership, visibility (`!isHidden`), sale window, and `maxPerOrder`, and sets `platformFeeKobo = 0` for free orders.
   - `apps/web/src/lib/api.ts` & `apps/web/src/pages/EventDetailPage.tsx`: Updated checkout payload to send only `{ ticketTypeId, quantity }`.
   - `apps/api/src/__tests__/orders.test.ts`: Published event in setup, stripped client prices, and added tests for tampered price/name, draft event, duplicate line items exceeding `maxPerOrder`, wrong event ticket type, and closed sale window.
-- [x] **P0-03 · Fix organizer self-promotion / auto-publish escalation** *(2026-12-24)*
+- [x] **P0-03 · Fix organizer self-promotion / auto-publish escalation** _(2026-12-24)_
   - Files: `apps/api/src/modules/users/data.ts`, `apps/api/src/modules/events/controller.ts`, `apps/api/src/modules/events/routes.ts`
   - `applyOrganizer` no longer pushes `'organizer'` role; only sets `organizerProfile.status = 'pending'`.
   - `handleSubmitEvent` auto-publish now checks `organizerProfile.status === 'approved'` from DB (not token role).
   - `POST /events` enforces `authorizeRoles('organizer', 'admin')`.
   - Type-check passes.
-- [x] **P0-04 · Propagate MongoDB `ClientSession` through order & inventory transactions** *(2026-12-24)*
+- [x] **P0-04 · Propagate MongoDB `ClientSession` through order & inventory transactions** _(2026-12-24)_
   - Files: `apps/api/src/modules/orders/data.ts`, `apps/api/src/modules/orders/service.ts`
   - `reserveTicketTypeInventory`, `releaseTicketTypeInventory`, `confirmTicketTypeInventory`, and `createOrder` now accept an optional `session?: ClientSession` and pass it to their Mongoose queries/creates.
   - `createPendingOrder` and `confirmOrderPayment` pass the transaction `session` through, so aborting item #2 rolls back item #1 cleanly.
   - Removed duplicate `confirmOrderPayment` / `cancelPendingOrder` from `orders/data.ts` (unused; service versions are canonical).
   - Type-check passes.
-- [x] **P0-05 · Fix atomic cancel/expire race condition & reservation TTL** *(2026-12-24)*
+- [x] **P0-05 · Fix atomic cancel/expire race condition & reservation TTL** _(2026-12-24)_
   - Files: `apps/api/src/modules/orders/service.ts`, `apps/api/src/modules/orders/data.ts`
   - `cancelPendingOrder` and `expireOrder` now atomically claim the order via `findOneAndUpdate({ _id, status: 'pending' }, { $set: { status: 'expired' } })` inside a transaction, passing the session to `releaseTicketTypeInventory`, so inventory can only be released once.
   - `getReservationExpiry()` now uses `RESERVATION_WINDOW_MINUTES` (10 minutes) instead of a hardcoded 15.
   - Type-check passes.
-- [x] **P0-06 · Fix Paystack webhook verification & transaction handling** *(2026-12-24)*
+- [x] **P0-06 · Fix Paystack webhook verification & transaction handling** _(2026-12-24)_
   - Files: `apps/api/src/modules/payments/service.ts`, `apps/api/src/modules/orders/service.ts`, `apps/api/src/app.ts`
   - `verifyPaystackSignature` now checks buffer length before `crypto.timingSafeEqual` (no `RangeError`).
   - Webhook ignores non-`charge.success` events and rejects `verification.status !== 'success'`.
@@ -80,13 +80,13 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
   - Webhook mounted with `app.post('/api/v1/webhooks/paystack', ...)`.
   - Duplicate-key race on `webhookEvents` (E11000) is handled gracefully (returns 200-ish processed).
   - Type-check passes.
-- [x] **P0-07 · Fix QR payload signing/verification & enforce it in check-in** *(2026-12-24)*
+- [x] **P0-07 · Fix QR payload signing/verification & enforce it in check-in** _(2026-12-24)_
   - Files: `apps/api/src/modules/tickets/service.ts`, `apps/api/src/modules/checkin/controller.ts`, `apps/api/src/config/env.ts`, `apps/api/.env.example`
   - `signQrPayload` now produces `ticketId.code.eventId.signature`; `verifyQrPayload` recomputes HMAC over the same `ticketId.code.eventId` message, checks `expectedEventId`, and compares with `crypto.timingSafeEqual` (length-checked).
   - Dedicated `QR_SIGNING_SECRET` added to env (dev falls back to `JWT_ACCESS_SECRET`; required in production via schema refinement).
   - `checkin/controller.ts` verifies the QR payload with `verifyQrPayload(qrPayload, eventId)` before any DB lookup, returning `invalid` and logging a warning for forged / wrong-event payloads.
   - Type-check passes.
-- [x] **P0-08 · Fix missing resource ownership & RBAC checks across modules** *(2026-12-24)*
+- [x] **P0-08 · Fix missing resource ownership & RBAC checks across modules** _(2026-12-24)_
   - Files:
     - `apps/api/src/utils/access.ts` (new): `isAdmin`, `isEventOwner`, `isEventStaff`, `canManageEvent`, `canManageEventAsOwner`, `getOrderAccess`, `isValidObjectId`
     - `apps/api/src/modules/orders/controller.ts`: `GET /orders/:id` now fetches the order and verifies buyer / event organizer-staff / admin access (403 otherwise) instead of `listUserOrders(userId, 1, 1)`
@@ -97,7 +97,7 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
     - `apps/api/src/modules/events/service.ts`: `removeTicketType` verifies `ticketType.eventId === eventId`, then rejects when `sold > 0 || reserved > 0`
     - `apps/api/src/app.ts`: added `authorizeRoles('organizer', 'admin')` on `/organizer/stats` and `authorizeRoles('admin')` on `/admin/stats`
   - Type-check passes.
-- [x] **P0-09 · Fix refresh token reuse detection, performance & logout scoping** *(2026-12-25)*
+- [x] **P0-09 · Fix refresh token reuse detection, performance & logout scoping** _(2026-12-25)_
   - Files: `apps/api/src/modules/auth/service.ts`, `apps/api/src/modules/auth/controller.ts`, `apps/api/src/modules/auth/crypto.ts`
   - Refresh tokens are now looked up directly by SHA-256 hash (`hashTokenSha256`), eliminating the O(N) argon2 scan.
   - Reuse detection works: a revoked token presented again revokes the whole `familyId` (with atomic `findOneAndUpdate` claim to block concurrent double-rotation).
@@ -105,7 +105,7 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
   - `handleLogout` resolves the family from the refresh cookie and revokes only that family (no-op when no family can be resolved).
   - Email verification and password reset tokens are stored as SHA-256 hashes.
   - Type-check passes.
-- [x] **P0-10 · Fix refunds double `startTransaction()` crash & partial refund bugs** *(2026-12-25)*
+- [x] **P0-10 · Fix refunds double `startTransaction()` crash & partial refund bugs** _(2026-12-25)_
   - Files: `apps/api/src/modules/refunds/service.ts`, `apps/api/src/modules/refunds/data.ts`, `apps/api/src/modules/tickets/data.ts`
   - `decideRefund`: single transaction only (removed duplicate `startTransaction`), external Paystack refund API called outside the DB transaction while refund is `processing`.
   - `requestRefund`: fixed validation — every requested ticketId must belong to the order and be `valid` (rejects used/refunded, non-valid, and already-requested tickets), deduplicates ticketIds.
@@ -119,20 +119,20 @@ Fix these **first**. They prevent safe iteration, allow financial/privilege expl
 
 Make every existing endpoint structurally correct and testable with `mongodb-memory-server`.
 
-- [x] **P1-01 · Fix `checkin` router params & `usedBy` persistence** *(2026-12-25)*
+- [x] **P1-01 · Fix `checkin` router params & `usedBy` persistence** _(2026-12-25)_
   - Files: `apps/api/src/modules/checkin/routes.ts`, `apps/api/src/modules/checkin/controller.ts`, `apps/api/src/modules/tickets/data.ts`
   - `checkin` router now uses `Router({ mergeParams: true })`.
   - Controller reads `req.params.id` (event ID from `/events/:id/checkin`).
   - `validateTicket(code, eventId, usedBy)` now sets `usedBy` on the ticket; `checkin/service.ts` passes `scannedBy`.
   - Type-check passes.
-- [ ] **P1-02 · Fix route mounting & collisions in `app.ts`**
-  - Files: `apps/api/src/app.ts`, `apps/api/src/modules/users/routes.ts`, `apps/api/src/modules/refunds/routes.ts`, `apps/api/src/modules/analytics/routes.ts`
-  - Problems:
-    - `usersRoutes` mounted at `/api/v1/users` → `/api/v1/users/me` instead of `/api/v1/me` and `/api/v1/organizers/apply` (match spec & `openapi.yaml`).
-    - `refundsRoutes` mounted on both `/api/v1/orders` and `/api/v1/refund-requests`, creating unintended overlapping routes.
-    - `analyticsRoutes` mounted at `/api/v1/events`, exposing `/events/organizer/stats` and `/events/admin/stats`.
-  - Done when: Clean, non-overlapping mount paths matching [docs/openapi.yaml](./docs/openapi.yaml) and the spec.
-- [~] **P1-03 · Fix `GET /events`, `GET /events/:slug`, and ticket type updates** *(partial — 2026-12-24: `getEventDetail` now attaches non-hidden `ticketTypes`)*
+- [x] **P1-02 · Fix route mounting & collisions in `app.ts`** _(2026-12-27)_
+  - Files: `apps/api/src/app.ts`, `apps/api/src/modules/refunds/routes.ts`, `apps/api/src/modules/orders/routes.ts`, `apps/api/src/modules/analytics/routes.ts`, `apps/web/src/lib/api.ts`
+  - `usersRoutes` mounted at `/api/v1` → `/api/v1/me` and `/api/v1/organizers/apply` per spec/openapi.yaml
+  - `refundsRoutes` mounted only at `/api/v1/refund-requests` (admin: `GET /`, `POST /:refundId/decision`); `POST /orders/:orderId/refund-requests` moved to orders routes; `GET /events/:id/refund-requests` remains in events routes
+  - `analyticsRoutes` mounted at `/api/v1/events` with only `/:id/stats`; `/organizer/stats` and `/admin/stats` remain as direct app.ts mounts
+  - `apps/web/src/lib/api.ts`: updated `usersApi` paths (`/users/me` → `/me`, `/users/organizers/apply` → `/organizers/apply`)
+  - Type-check passes on all 3 workspaces; lint unchanged (33 problems, all pre-existing)
+- [~] **P1-03 · Fix `GET /events`, `GET /events/:slug`, and ticket type updates** _(partial — 2026-12-24: `getEventDetail` now attaches non-hidden `ticketTypes`)_
   - Files: `apps/api/src/modules/events/controller.ts`, `apps/api/src/modules/events/service.ts`
   - Problems:
     - `handleListEvents` filters by `city` instead of `'venue.city'`; ignores `search` (`searchPublicEvents`), `dateFrom`/`dateTo`, and `sortBy`.
@@ -220,15 +220,15 @@ Wire up the stubbed/missing pieces so the entire **register → browse → reser
 
 Fix broken existing pages first, then build missing views from spec section 10.
 
-- [~] **P3-01 · Align React versions & install missing web dependencies** *(partial — stray `apps/web/src/tsconfig.json` removed)*
+- [~] **P3-01 · Align React versions & install missing web dependencies** _(partial — stray `apps/web/src/tsconfig.json` removed)_
   - Remaining: Align `react` / `react-dom` major version with `@types/react` / `@types/react-dom` (currently installed: React `19.3.1` vs types `18.3.33`), update `.eslintrc.js` React version, and install `@eventflow/shared`, `zod`, `react-hook-form`, `@hookform/resolvers`, `socket.io-client`, and a mobile QR scanner lib (e.g. `html5-qrcode`).
-- [x] **P3-02 · Refactor API client & auth state management** *(2026-12-23)*
+- [x] **P3-02 · Refactor API client & auth state management** _(2026-12-23)_
   - Refactored `apps/web/src/lib/api.ts` to match actual mounted API routes (including `/users/me`, `/orders/:id/pay`, `/events/:id/checkin`, `/organizer/stats`), enabled `withCredentials: true`, switched access token to in-memory storage, added single-flight 401 refresh interceptor, and added `apps/web/src/context/AuthContext.tsx`.
   - Note: Once backend `P1-02` moves `/users/me` → `/me` and `/users/organizers/apply` → `/organizers/apply`, update `usersApi` paths in `apps/web/src/lib/api.ts`.
-- [x] **P3-03 · Fix existing broken pages & Navbar** *(2026-12-23 — camera QR scanner deferred to P3-01 package install)*
+- [x] **P3-03 · Fix existing broken pages & Navbar** _(2026-12-23 — camera QR scanner deferred to P3-01 package install)_
   - Fixed `Navbar.tsx` (`Link`/`NavLink`, mobile drawer, role-based links, `useAuth` logout), `RegisterPage.tsx` (email-verification flow + dev token link), `EventDetailPage.tsx` (removed duplicate `EventCard`, controlled ticket quantities, subtotal, wired `ordersApi.create`), `TicketsPage.tsx` (handles both response shapes, QR payload view, PDF hook), `CheckinPage.tsx` (event selector + manual Event ID, calls `/events/:id/checkin`, scan stats, 5-state UI), `OrganizerDashboard.tsx` (calls `/organizer/stats`, relative bar heights, fee/refund breakdown), `EventsPage.tsx` (debounced search, date filters, pagination, empty/error states), and `HomePage.tsx`.
   - Remaining after `P3-01`: wire live camera QR scanning into `CheckinPage.tsx`.
-- [x] **P3-04 · Build missing public & attendee pages** *(2026-12-23 — refund request modal still pending)*
+- [x] **P3-04 · Build missing public & attendee pages** _(2026-12-23 — refund request modal still pending)_
   - Added `VerifyEmailPage.tsx` (`/verify-email`), `ForgotPasswordPage.tsx` (`/forgot-password`), `ResetPasswordPage.tsx` (`/reset-password`), `OrdersPage.tsx` (`/orders`), `OrderStatusPage.tsx` (`/orders/:id/status` with countdown, Paystack redirect, cancel, polling), `ProfilePage.tsx` (`/profile` + organizer application), and 404 route.
   - Remaining: add refund request UI on paid orders (`POST /orders/:id/refund-requests`).
 - [ ] **P3-05 · Build missing organizer & admin pages**
