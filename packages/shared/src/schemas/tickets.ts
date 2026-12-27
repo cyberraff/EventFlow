@@ -52,24 +52,3 @@ export const checkinBodySchema = z
   });
 
 export type CheckinBodyInput = z.infer<typeof checkinBodySchema>;
-
-// ---------------------------------------------------------------------------
-// Attendee list query (GET /events/:id/attendees)
-// ---------------------------------------------------------------------------
-
-export const attendeeListQuerySchema = z.object({
-  page: z
-    .string()
-    .optional()
-    .transform((val) => (val ? parseInt(val, 10) : 1))
-    .refine((val) => val > 0, 'Page must be greater than 0'),
-  limit: z
-    .string()
-    .optional()
-    .transform((val) => (val ? parseInt(val, 10) : 20))
-    .refine((val) => val > 0 && val <= 100, 'Limit must be between 1 and 100'),
-  search: z.string().optional(),
-  ticketStatus: z.enum(['valid', 'used', 'cancelled', 'refunded']).optional(),
-});
-
-export type AttendeeListQuery = z.infer<typeof attendeeListQuerySchema>;

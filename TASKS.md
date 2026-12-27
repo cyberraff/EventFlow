@@ -220,10 +220,16 @@ Wire up the stubbed/missing pieces so the entire **register → browse → reser
   - Added `addStaff`/`removeStaff` to events service
   - Added Cloudinary upload utility with old image cleanup on re-upload
   - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
-- [ ] **P2-05 · Add attendee list & CSV export endpoints**
-  - Files: `apps/api/src/modules/checkin/` (or `events/`)
-  - Implement `GET /api/v1/events/:id/attendees` (owner or staff, searchable by name/email, paginated).
-  - Implement `GET /api/v1/events/:id/attendees/export` (owner only, CSV export with formula-injection protection).
+- [x] **P2-05 · Add attendee list & CSV export endpoints** _(2026-12-27)_
+  - Files: `apps/api/src/modules/checkin/data.ts`, `apps/api/src/modules/checkin/controller.ts`, `apps/api/src/modules/checkin/routes.ts`, `packages/shared/src/schemas/common.ts`, `packages/shared/src/schemas/tickets.ts`
+  - `GET /api/v1/events/:id/checkin/attendees` — owner or staff, searchable by name/email, paginated. Aggregates tickets with owner (user) and order info via MongoDB $lookup.
+  - `GET /api/v1/events/:id/checkin/attendees/export` — owner only, CSV export with formula-injection protection (cells starting with =, +, -, @, or tab prefixed with tab character)
+  - Added `attendeeListQuerySchema` to shared `common.ts`; removed duplicate from `tickets.ts`
+  - Added `listAttendees` and `getAttendeesForExport` to checkin/data.ts with MongoDB aggregation pipeline
+  - Added `handleGetAttendees` and `handleExportAttendees` to checkin/controller.ts
+  - Added attendee routes to checkin/routes.ts
+  - Added `getUserByEmail` to users/data.ts
+  - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
 - [ ] **P2-06 · Build the `admin` module & `AuditLog` collection**
   - Files: new `apps/api/src/modules/admin/` (`model.ts`, `data.ts`, `service.ts`, `controller.ts`, `routes.ts`, `index.ts`)
   - Implement `AuditLog` model and helper invoked on admin actions, organizer approvals, event decisions, and refunds.
