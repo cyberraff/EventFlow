@@ -15,6 +15,8 @@ import { Types } from 'mongoose';
 // Order stats aggregation
 // ---------------------------------------------------------------------------
 
+const PAID_STATUSES = ['paid', 'partially_refunded', 'refunded'] as const;
+
 export async function getOrderStatsByEvent(eventId: string): Promise<{
   totalOrders: number;
   totalOrdersPaid: number;
@@ -23,27 +25,45 @@ export async function getOrderStatsByEvent(eventId: string): Promise<{
   totalKobo: number;
   refundedKobo: number;
 }> {
-  const match: Record<string, unknown> = {
-    eventId: new Types.ObjectId(eventId),
-  };
+  const eventIdObj = new Types.ObjectId(eventId);
 
-  const orders = await OrderModel.find(match);
-  const paidOrders = orders.filter((o) => o.status === 'paid');
-  const refundedOrders = orders.filter(
-    (o) => o.status === 'refunded' || o.status === 'partially_refunded',
-  );
+  const [orderStats] = (await OrderModel.aggregate([
+    { $match: { eventId: eventIdObj, status: { $in: PAID_STATUSES } } },
+    {
+      $group: {
+        _id: null,
+        totalOrders: { $sum: 1 },
+        totalOrdersPaid: {
+          $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] },
+        },
+        subtotalKobo: { $sum: '$subtotalKobo' },
+        platformFeeKobo: { $sum: '$platformFeeKobo' },
+        totalKobo: { $sum: '$totalKobo' },
+      },
+    },
+  ])) ?? [
+    {
+      _id: null,
+      totalOrders: 0,
+      totalOrdersPaid: 0,
+      subtotalKobo: 0,
+      platformFeeKobo: 0,
+      totalKobo: 0,
+    },
+  ];
 
-  const subtotalKobo = orders.reduce((sum, o) => sum + o.subtotalKobo, 0);
-  const platformFeeKobo = orders.reduce((sum, o) => sum + o.platformFeeKobo, 0);
-  const totalKobo = orders.reduce((sum, o) => sum + o.totalKobo, 0);
-  const refundedKobo = refundedOrders.reduce((sum, o) => sum + o.subtotalKobo, 0);
+  const refundResult = await RefundModel.aggregate([
+    { $match: { eventId: eventIdObj, status: 'completed' } },
+    { $group: { _id: null, refundedKobo: { $sum: '$amountKobo' } } },
+  ]);
+  const refundedKobo = refundResult[0]?.refundedKobo ?? 0;
 
   return {
-    totalOrders: orders.length,
-    totalOrdersPaid: paidOrders.length,
-    subtotalKobo,
-    platformFeeKobo,
-    totalKobo,
+    totalOrders: orderStats.totalOrders,
+    totalOrdersPaid: orderStats.totalOrdersPaid,
+    subtotalKobo: orderStats.subtotalKobo,
+    platformFeeKobo: orderStats.platformFeeKobo,
+    totalKobo: orderStats.totalKobo,
     refundedKobo,
   };
 }
@@ -69,85 +89,104 @@ export async function getOrderStatsByOrganizer(organizerId: string): Promise<{
     orders: number;
   }>;
 }> {
+  const organizerIdObj = new Types.ObjectId(organizerId);
+
   // Get all events for this organizer
-  const events = await EventModel.find({ organizerId: new Types.ObjectId(organizerId) });
+  const events = await EventModel.find({ organizerId: organizerIdObj });
   const eventIds = events.map((e) => e._id);
 
-  // Get all orders for these events
-  const orders = await OrderModel.find({
-    eventId: { $in: eventIds },
-  });
-  const paidOrders = orders.filter((o) => o.status === 'paid');
+  // Order stats aggregation — only paid/partially_refunded/refunded orders count for revenue
+  const [orderStats] = (await OrderModel.aggregate([
+    { $match: { eventId: { $in: eventIds }, status: { $in: PAID_STATUSES } } },
+    {
+      $group: {
+        _id: null,
+        totalOrders: { $sum: 1 },
+        totalOrdersPaid: {
+          $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] },
+        },
+        subtotalKobo: { $sum: '$subtotalKobo' },
+        platformFeeKobo: { $sum: '$platformFeeKobo' },
+        totalKobo: { $sum: '$totalKobo' },
+      },
+    },
+  ])) ?? [
+    {
+      _id: null,
+      totalOrders: 0,
+      totalOrdersPaid: 0,
+      subtotalKobo: 0,
+      platformFeeKobo: 0,
+      totalKobo: 0,
+    },
+  ];
 
-  const subtotalKobo = orders.reduce((sum, o) => sum + o.subtotalKobo, 0);
-  const platformFeeKobo = orders.reduce((sum, o) => sum + o.platformFeeKobo, 0);
-  const totalKobo = orders.reduce((sum, o) => sum + o.totalKobo, 0);
-  const refundedKobo = orders
-    .filter((o) => o.status === 'refunded' || o.status === 'partially_refunded')
-    .reduce((sum, o) => sum + o.subtotalKobo, 0);
+  // Refunded kobo from completed refunds
+  const refundResult = await RefundModel.aggregate([
+    { $match: { eventId: { $in: eventIds }, status: 'completed' } },
+    { $group: { _id: null, refundedKobo: { $sum: '$amountKobo' } } },
+  ]);
+  const refundedKobo = refundResult[0]?.refundedKobo ?? 0;
 
-  // Tickets sold per type
-  const ticketTypeStats: Map<
-    string,
-    { ticketTypeName: string; quantity: number; revenueKobo: number }
-  > = new Map();
-  for (const order of paidOrders) {
-    for (const item of order.items) {
-      const existing = ticketTypeStats.get(item.ticketTypeId.toString());
-      if (existing) {
-        existing.quantity += item.quantity;
-        existing.revenueKobo += item.unitPriceKobo * item.quantity;
-      } else {
-        ticketTypeStats.set(item.ticketTypeId.toString(), {
-          ticketTypeName: item.name,
-          quantity: item.quantity,
-          revenueKobo: item.unitPriceKobo * item.quantity,
-        });
-      }
-    }
-  }
+  const netEarningsKobo = orderStats.totalKobo - orderStats.platformFeeKobo - refundedKobo;
 
-  const ticketsSoldPerType = Array.from(ticketTypeStats.entries()).map(([ticketTypeId, stats]) => ({
-    ticketTypeId,
-    ticketTypeName: stats.ticketTypeName,
-    quantity: stats.quantity,
-    revenueKobo: stats.revenueKobo,
-  }));
+  // Tickets sold per type — from paid orders only, unwinding items array
+  const ticketTypeStats = await OrderModel.aggregate([
+    { $match: { eventId: { $in: eventIds }, status: 'paid' } },
+    { $unwind: '$items' },
+    {
+      $group: {
+        _id: '$items.ticketTypeId',
+        ticketTypeName: { $first: '$items.name' },
+        quantity: { $sum: '$items.quantity' },
+        revenueKobo: {
+          $sum: { $multiply: ['$items.unitPriceKobo', '$items.quantity'] },
+        },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        ticketTypeId: '$_id',
+        ticketTypeName: 1,
+        quantity: 1,
+        revenueKobo: 1,
+      },
+    },
+    { $sort: { revenueKobo: -1 } },
+  ]);
 
-  // Sales over time (group by date)
-  const salesByDate: Map<string, { revenueKobo: number; orders: number }> = new Map();
-  for (const order of paidOrders) {
-    if (!order.paidAt) continue;
-    const date = order.paidAt.toISOString().split('T')[0]; // YYYY-MM-DD
-    const existing = salesByDate.get(date);
-    if (existing) {
-      existing.revenueKobo += order.totalKobo;
-      existing.orders += 1;
-    } else {
-      salesByDate.set(date, { revenueKobo: order.totalKobo, orders: 1 });
-    }
-  }
-
-  const salesOverTime = Array.from(salesByDate.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, stats]) => ({
-      date,
-      revenueKobo: stats.revenueKobo,
-      orders: stats.orders,
-    }));
-
-  const netEarningsKobo = totalKobo - platformFeeKobo - refundedKobo;
+  // Sales over time — group paid orders by UTC date
+  const salesOverTime = await OrderModel.aggregate([
+    { $match: { eventId: { $in: eventIds }, status: 'paid', paidAt: { $exists: true } } },
+    {
+      $group: {
+        _id: { $dateToString: { format: '%Y-%m-%d', date: '$paidAt' } },
+        revenueKobo: { $sum: '$totalKobo' },
+        orders: { $sum: 1 },
+      },
+    },
+    { $sort: { _id: 1 } },
+    {
+      $project: {
+        _id: 0,
+        date: '$_id',
+        revenueKobo: 1,
+        orders: 1,
+      },
+    },
+  ]);
 
   return {
     totalEvents: events.length,
-    totalOrders: orders.length,
-    totalOrdersPaid: paidOrders.length,
-    subtotalKobo,
-    platformFeeKobo,
-    totalKobo,
+    totalOrders: orderStats.totalOrders,
+    totalOrdersPaid: orderStats.totalOrdersPaid,
+    subtotalKobo: orderStats.subtotalKobo,
+    platformFeeKobo: orderStats.platformFeeKobo,
+    totalKobo: orderStats.totalKobo,
     netEarningsKobo,
     refundedKobo,
-    ticketsSoldPerType,
+    ticketsSoldPerType: ticketTypeStats,
     salesOverTime,
   };
 }
@@ -198,54 +237,72 @@ export async function getPlatformStats(): Promise<{
   pendingEventReviews: number;
   totalTransactions: number;
 }> {
-  const [users, organizers, events, orders, refunds] = await Promise.all([
-    UserModel.find({}),
-    UserModel.find({
+  const [totalUsers, totalOrganizers, totalEvents, totalEventsPublished] = await Promise.all([
+    UserModel.countDocuments({}),
+    UserModel.countDocuments({
       roles: 'organizer',
+      'organizerProfile.status': 'approved',
     }),
-    EventModel.find({}),
-    OrderModel.find({}),
-    RefundModel.find({}),
+    EventModel.countDocuments({}),
+    EventModel.countDocuments({ status: 'published' }),
   ]);
 
-  const totalUsers = users.length;
-  const totalOrganizers = organizers.filter(
-    (u) => u.organizerProfile?.status === 'approved',
-  ).length;
-  const totalEvents = events.length;
-  const totalEventsPublished = events.filter((e) => e.status === 'published').length;
-  const totalOrders = orders.length;
-  const totalOrdersPaid = orders.filter((o) => o.status === 'paid').length;
+  const pendingOrganizerApplications = await UserModel.countDocuments({
+    roles: 'organizer',
+    'organizerProfile.status': 'pending',
+  });
+  const pendingEventReviews = await EventModel.countDocuments({ status: 'pending_review' });
 
-  const subtotalKobo = orders.reduce((sum, o) => sum + o.subtotalKobo, 0);
-  const platformFeeKobo = orders.reduce((sum, o) => sum + o.platformFeeKobo, 0);
-  const totalKobo = orders.reduce((sum, o) => sum + o.totalKobo, 0);
-  const totalRefundedKobo = refunds
-    .filter((r) => r.status === 'completed')
-    .reduce((sum, r) => sum + r.amountKobo, 0);
+  // Order stats aggregation — only paid/partially_refunded/refunded orders count for revenue
+  const [orderStats] = (await OrderModel.aggregate([
+    { $match: { status: { $in: PAID_STATUSES } } },
+    {
+      $group: {
+        _id: null,
+        totalOrders: { $sum: 1 },
+        totalOrdersPaid: {
+          $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] },
+        },
+        subtotalKobo: { $sum: '$subtotalKobo' },
+        platformFeeKobo: { $sum: '$platformFeeKobo' },
+        totalKobo: { $sum: '$totalKobo' },
+      },
+    },
+  ])) ?? [
+    {
+      _id: null,
+      totalOrders: 0,
+      totalOrdersPaid: 0,
+      subtotalKobo: 0,
+      platformFeeKobo: 0,
+      totalKobo: 0,
+    },
+  ];
 
-  const netEarningsKobo = totalKobo - platformFeeKobo - totalRefundedKobo;
+  // Completed refunds from Refund collection
+  const refundResult = await RefundModel.aggregate([
+    { $match: { status: 'completed' } },
+    { $group: { _id: null, totalRefundedKobo: { $sum: '$amountKobo' } } },
+  ]);
+  const totalRefundedKobo = refundResult[0]?.totalRefundedKobo ?? 0;
 
-  const pendingOrganizerApplications = organizers.filter(
-    (u) => u.organizerProfile?.status === 'pending',
-  ).length;
-  const pendingEventReviews = events.filter((e) => e.status === 'pending_review').length;
+  const netEarningsKobo = orderStats.totalKobo - orderStats.platformFeeKobo - totalRefundedKobo;
 
   return {
     totalUsers,
     totalOrganizers,
     totalEvents,
     totalEventsPublished,
-    totalOrders,
-    totalOrdersPaid,
-    subtotalKobo,
-    platformFeeKobo,
-    totalKobo,
+    totalOrders: orderStats.totalOrders,
+    totalOrdersPaid: orderStats.totalOrdersPaid,
+    subtotalKobo: orderStats.subtotalKobo,
+    platformFeeKobo: orderStats.platformFeeKobo,
+    totalKobo: orderStats.totalKobo,
     netEarningsKobo,
     totalRefundedKobo,
     pendingOrganizerApplications,
     pendingEventReviews,
-    totalTransactions: orders.length,
+    totalTransactions: orderStats.totalOrders,
   };
 }
 

@@ -138,10 +138,15 @@ Make every existing endpoint structurally correct and testable with `mongodb-mem
   - `handleGetEvent` now returns 404 for non-`published` events (draft/cancelled/suspended hidden from public); `ticketTypes` already included via `getEventDetail`
   - `updateEventTicketType` now converts `saleStartsAt`/`saleEndsAt` strings to `Date` and rejects `capacity < sold + reserved`
   - Type-check passes on all 3 workspaces; lint unchanged (33 problems, all pre-existing); shared tests 42/42 pass
-- [ ] **P1-04 · Fix analytics revenue aggregation**
+- [x] **P1-04 · Fix analytics revenue aggregation** _(2026-12-27)_
   - Files: `apps/api/src/modules/analytics/data.ts`
-  - Problem: Sums `subtotalKobo`, `platformFeeKobo`, and `totalKobo` across _all_ orders (including `pending`, `expired`, `failed`) and loads entire collections into memory.
-  - Done when: Uses MongoDB aggregation pipelines counting revenue only from paid / partially_refunded / refunded orders accurately (net = gross paid − platform fees − completed refunds).
+  - `getOrderStatsByEvent`, `getOrderStatsByOrganizer`, `getPlatformStats` now use MongoDB aggregation pipelines instead of loading entire collections into memory
+  - Revenue sums (`subtotalKobo`, `platformFeeKobo`, `totalKobo`) only count orders with status `paid` / `partially_refunded` / `refunded` (excludes `pending`, `expired`, `failed`)
+  - `refundedKobo` / `totalRefundedKobo` now sums `amountKobo` from completed `Refund` records instead of order subtotals
+  - `netEarningsKobo` = gross paid − platform fees − completed refunds
+  - `getPlatformStats` uses `countDocuments` instead of loading all users/events/orders/refunds into memory
+  - `ticketsSoldPerType` uses `$unwind` + `$group` on paid order items; `salesOverTime` uses `$dateToString` grouping by UTC date
+  - Type-check passes on all 3 workspaces; lint clean (33 problems, all pre-existing)
 - [ ] **P1-05 · Switch API tests to `mongodb-memory-server` (replica set mode)**
   - Files: `apps/api/src/test/setup.ts`, `apps/api/src/__tests__/auth.test.ts`, `apps/api/src/__tests__/orders.test.ts`, `apps/api/jest.config.js`
   - Problem: Hardcodes local `mongodb://127.0.0.1:27017/eventflow_test` (no replica set / fails if local Mongo isn't running). Also fix test isolation in `auth.test.ts` (`forgot-password` relies on `logintest@example.com` deleted by `beforeEach`; `short@example.com` not cleaned up).
