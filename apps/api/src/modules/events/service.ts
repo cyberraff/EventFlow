@@ -3,6 +3,7 @@
  * No HTTP (req/res). Handles event lifecycle, ticket types, publish flow, search.
  */
 
+import { Types } from 'mongoose';
 import {
   createEvent,
   getEventById,
@@ -19,6 +20,10 @@ import {
   listTicketTypesByEvent,
 } from './data';
 import type { EventDocument, TicketTypeDocument } from './model';
+import { cancelEventFanOut } from '../refunds/service';
+import { enqueueRefund } from '../notifications/queue';
+import { getUserByEmail } from '../users/data';
+import { logger } from '../../config/logger';
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -200,7 +205,106 @@ export async function cancelEventByOrganizer(
     throw new EventError('already_cancelled', 'Event is already cancelled', 400);
   }
 
-  return cancelEvent(eventId);
+  // Cancel the event
+  const cancelledEvent = await cancelEvent(eventId);
+  if (!cancelledEvent) {
+    return null;
+  }
+
+  // Fan out refunds for all paid orders
+  try {
+    const { refundIds } = await cancelEventFanOut(eventId, organizerId);
+
+    // Enqueue refund jobs for each refund
+    const { getRefundById } = await import('../refunds/data');
+    for (const refundId of refundIds) {
+      const refund = await getRefundById(refundId);
+      if (refund) {
+        await enqueueRefund({
+          refundId: refund._id.toString(),
+          orderId: refund.orderId.toString(),
+          amountKobo: refund.amountKobo,
+          ticketIds: refund.ticketIds.map((id) => id.toString()),
+        });
+      }
+    }
+    logger.info(
+      { eventId, refundCount: refundIds.length },
+      'Event cancellation refund fan-out completed',
+    );
+  } catch (err) {
+    logger.error({ err, eventId }, 'Refund fan-out failed for cancelled event');
+    // Don't fail the cancellation if refund fan-out fails
+  }
+
+  return cancelledEvent;
+}
+
+// ---------------------------------------------------------------------------
+// Staff management
+// ---------------------------------------------------------------------------
+
+export async function addStaff(
+  eventId: string,
+  organizerId: string,
+  userId?: string,
+  email?: string,
+): Promise<EventDocument | null> {
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+
+  let staffUserId: Types.ObjectId;
+
+  if (userId) {
+    staffUserId = new Types.ObjectId(userId);
+  } else if (email) {
+    const user = await getUserByEmail(email.toLowerCase());
+    if (!user) {
+      throw new EventError('user_not_found', 'User with this email not found', 404);
+    }
+    staffUserId = user._id;
+  } else {
+    throw new EventError('validation_error', 'Either userId or email is required', 400);
+  }
+
+  // Check if already staff
+  if (event.staffIds.some((id) => id.toString() === staffUserId.toString())) {
+    throw new EventError('already_staff', 'User is already staff for this event', 400);
+  }
+
+  return updateEvent(eventId, {
+    staffIds: [...event.staffIds, staffUserId],
+  });
+}
+
+export async function removeStaff(
+  eventId: string,
+  organizerId: string,
+  userId: string,
+): Promise<EventDocument | null> {
+  const event = await getEventById(eventId);
+  if (!event) {
+    throw new EventError('event_not_found', 'Event not found', 404);
+  }
+  if (event.organizerId.toString() !== organizerId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+
+  const staffUserId = new Types.ObjectId(userId);
+
+  // Check if is staff
+  if (!event.staffIds.some((id) => id.toString() === staffUserId.toString())) {
+    throw new EventError('not_staff', 'User is not staff for this event', 400);
+  }
+
+  return updateEvent(eventId, {
+    staffIds: event.staffIds.filter((id) => id.toString() !== staffUserId.toString()),
+  });
 }
 
 // ---------------------------------------------------------------------------

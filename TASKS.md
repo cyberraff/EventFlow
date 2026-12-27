@@ -210,11 +210,16 @@ Wire up the stubbed/missing pieces so the entire **register → browse → reser
   - `refunds/index.ts` — exports processRefund
   - `auth/controller.ts` — handleRegister enqueues verification email; handleForgotPassword enqueues reset email
   - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
-- [ ] **P2-04 · Wire event cancellation fan-out, staff invites & cover image upload**
-  - Files: `apps/api/src/modules/events/routes.ts`, `apps/api/src/modules/events/controller.ts`, `apps/api/src/modules/events/service.ts`, `apps/api/package.json`
-  - Wire `handleCancelEvent` to call `cancelEventFanOut` and enqueue refund jobs for all paid orders.
-  - Implement `POST /api/v1/events/:id/staff` (invite/assign staff by email or userId, plus remove staff).
-  - Implement real image upload on `POST /api/v1/events/:id/image` using `multer` (file type + size validation) and Cloudinary.
+- [x] **P2-04 · Wire event cancellation fan-out, staff invites & cover image upload** _(2026-12-27)_
+  - Files: `apps/api/src/modules/events/routes.ts`, `apps/api/src/modules/events/controller.ts`, `apps/api/src/modules/events/service.ts`, `apps/api/src/modules/events/cloudinary.ts` (new), `apps/api/src/modules/events/index.ts`, `apps/api/src/modules/users/data.ts`, `apps/api/package.json`, `packages/shared/src/schemas/common.ts`
+  - `cancelEventByOrganizer` now calls `cancelEventFanOut` from refunds service and enqueues refund jobs for all paid orders via BullMQ
+  - `POST /events/:id/staff` — invite/assign staff by email or userId (`action: 'add'`), remove staff (`action: 'remove'` with userId)
+  - `POST /events/:id/image` — real image upload using `multer` (memory storage, 5 MB limit, image MIME type validation) + Cloudinary (auto quality/format, 1200px width limit)
+  - Added `staffInviteSchema` to shared `common.ts`
+  - Added `getUserByEmail` to `users/data.ts`
+  - Added `addStaff`/`removeStaff` to events service
+  - Added Cloudinary upload utility with old image cleanup on re-upload
+  - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
 - [ ] **P2-05 · Add attendee list & CSV export endpoints**
   - Files: `apps/api/src/modules/checkin/` (or `events/`)
   - Implement `GET /api/v1/events/:id/attendees` (owner or staff, searchable by name/email, paginated).

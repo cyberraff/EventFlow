@@ -27,6 +27,23 @@ export const staffIdSchema = z
   .min(1, 'Staff ID must not be empty');
 
 // ---------------------------------------------------------------------------
+// Staff invite schema (POST /events/:id/staff)
+// ---------------------------------------------------------------------------
+
+export const staffInviteSchema = z
+  .object({
+    action: z.enum(['add', 'remove']).default('add'),
+    userId: z.string().optional(),
+    email: z.string().email('Invalid email address').optional(),
+  })
+  .refine((data) => (data.action === 'remove' ? !!data.userId : !!(data.userId || data.email)), {
+    message: 'Either userId or email is required for add; userId is required for remove',
+    path: ['userId'],
+  });
+
+export type StaffInviteInput = z.infer<typeof staffInviteSchema>;
+
+// ---------------------------------------------------------------------------
 // Error response helper shape (matches API envelope)
 // ---------------------------------------------------------------------------
 

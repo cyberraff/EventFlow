@@ -12,6 +12,7 @@ import {
   handleSubmitEvent,
   handleCancelEvent,
   handleUploadImage,
+  handleAddStaff,
   handleAddTicketType,
   handleUpdateTicketType,
   handleDeleteTicketType,
@@ -27,8 +28,26 @@ import {
   createTicketTypeSchema,
   updateTicketTypeSchema,
   eventListQuerySchema,
+  staffInviteSchema,
 } from '@eventflow/shared';
 import { handleListEventRefunds } from '../refunds/controller';
+import multer from 'multer';
+
+// ---------------------------------------------------------------------------
+// Multer config — memory storage for Cloudinary upload
+// ---------------------------------------------------------------------------
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  fileFilter: (_req, file, cb) => {
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowed.includes(file.mimetype)) {
+      return cb(new Error('Invalid file type. Only JPEG, PNG, WebP, GIF allowed.'));
+    }
+    cb(null, true);
+  },
+});
 
 const router = Router();
 
@@ -52,7 +71,11 @@ router.post('/:id/submit', authenticate, validate(submitEventSchema, 'body'), ha
 
 router.post('/:id/cancel', authenticate, handleCancelEvent);
 
-router.post('/:id/image', authenticate, handleUploadImage);
+// Staff management
+router.post('/:id/staff', authenticate, validate(staffInviteSchema, 'body'), handleAddStaff);
+
+// Image upload (multipart)
+router.post('/:id/image', authenticate, upload.single('image'), handleUploadImage);
 
 router.post(
   '/:id/ticket-types',

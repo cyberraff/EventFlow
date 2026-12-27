@@ -15,6 +15,14 @@ export async function getUserById(userId: string): Promise<UserDocument | null> 
 }
 
 // ---------------------------------------------------------------------------
+// Get user by email
+// ---------------------------------------------------------------------------
+
+export async function getUserByEmail(email: string): Promise<UserDocument | null> {
+  return UserModel.findOne({ email: email.toLowerCase() });
+}
+
+// ---------------------------------------------------------------------------
 // Update user profile (PATCH /me)
 // ---------------------------------------------------------------------------
 

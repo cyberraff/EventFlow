@@ -6,4 +6,4 @@
 import eventsRoutes from './routes';
 
 export { eventsRoutes };
-export { EventError } from './service';
+export { EventError, addStaff, removeStaff } from './service';

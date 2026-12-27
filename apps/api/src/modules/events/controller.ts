@@ -17,6 +17,8 @@ import {
   updateEventTicketType,
   removeTicketType,
   uploadEventImage,
+  addStaff,
+  removeStaff,
   EventError,
 } from './service';
 import type { AuthenticatedRequest } from '../../middleware/auth';
@@ -228,7 +230,58 @@ export async function handleCancelEvent(
 }
 
 // ---------------------------------------------------------------------------
-// POST /events/:id/image — Upload cover image (placeholder URL)
+// POST /events/:id/staff — Invite or remove staff
+// ---------------------------------------------------------------------------
+
+export async function handleAddStaff(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.authUser) {
+      res.status(401).json({
+        error: { code: 'unauthorized', message: 'Authentication required' },
+      });
+      return;
+    }
+
+    const { userId, email, action } = req.body;
+
+    if (action === 'remove') {
+      if (!userId) {
+        res.status(400).json({
+          error: { code: 'validation_error', message: 'userId is required for remove' },
+        });
+        return;
+      }
+      const event = await removeStaff(req.params.id, req.authUser.userId, userId);
+      if (!event) {
+        res.status(404).json({
+          error: { code: 'not_found', message: 'Event not found' },
+        });
+        return;
+      }
+      res.json({ data: { message: 'Staff removed', staffIds: event.staffIds } });
+      return;
+    }
+
+    // Default action: add
+    const event = await addStaff(req.params.id, req.authUser.userId, userId, email);
+    if (!event) {
+      res.status(404).json({
+        error: { code: 'not_found', message: 'Event not found' },
+      });
+      return;
+    }
+    res.status(201).json({ data: { message: 'Staff added', staffIds: event.staffIds } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// POST /events/:id/image — Upload cover image (Cloudinary)
 // ---------------------------------------------------------------------------
 
 export async function handleUploadImage(
@@ -244,15 +297,38 @@ export async function handleUploadImage(
       return;
     }
 
-    const { imageUrl } = req.body;
-    const event = await uploadEventImage(req.params.id, req.authUser.userId, imageUrl);
+    if (!req.file) {
+      res.status(400).json({
+        error: { code: 'validation_error', message: 'No file uploaded' },
+      });
+      return;
+    }
+
+    const { uploadToCloudinary, deleteFromCloudinary } = await import('./cloudinary');
+
+    // If event already has a cover image with a Cloudinary public_id, delete old
+    const existingEvent = await (await import('./data')).getEventById(req.params.id);
+    if (existingEvent?.coverImage) {
+      const publicId = existingEvent.coverImage.split('/').pop()?.split('.')[0];
+      if (publicId) {
+        await deleteFromCloudinary(`eventflow/events/${publicId}`).catch(() => {});
+      }
+    }
+
+    const { url } = await uploadToCloudinary(
+      req.file.buffer,
+      `event-${req.params.id}-${Date.now()}`,
+      req.file.mimetype,
+    );
+
+    const event = await uploadEventImage(req.params.id, req.authUser.userId, url);
     if (!event) {
       res.status(404).json({
         error: { code: 'not_found', message: 'Event not found' },
       });
       return;
     }
-    res.json({ data: event });
+    res.json({ data: { ...event.toObject(), coverImage: url } });
   } catch (err) {
     next(err);
   }
