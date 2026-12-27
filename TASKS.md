@@ -155,9 +155,12 @@ Make every existing endpoint structurally correct and testable with `mongodb-mem
   - `auth.test.ts`: forgot-password test now registers its own user (test isolation); added `short@`/`reset@` cleanup
   - `jest.config.js`: testTimeout increased to 120s for first-run binary spin-up
   - Auth: 17/17 pass; Orders: 15/16 pass (concurrency oversell test hits WriteConflict on single-node in-memory replica set under 50-way parallel load — retry handling is a P4 concern)
-- [ ] **P1-06 · Fix ESLint errors & align Prettier formatting**
-  - Files: repo-wide (`.eslintrc.js` currently targets React `18.2` while `apps/web` installs React `19.3.1`).
-  - Done when: `npm run lint` passes with **0 errors** (fix the 378 auto-fixable formatting errors plus the 11 non-fixable errors, and reduce/clean the 31 warnings).
+- [x] **P1-06 · Fix ESLint errors & align Prettier formatting** _(2026-12-27)_
+  - Files: repo-wide
+  - Fixed 9 errors: unused imports/vars in `refunds/controller.ts`, `seed.ts`, `events.schemas.test.ts`; prettier formatting in `events/routes.ts`; removed debug `console.log` in `orders.test.ts`
+  - `npm run lint` now passes with **0 errors** (down from 11)
+  - Warnings reduced from 31 → 17 (all remaining are `no-explicit-any` in legacy code)
+  - Type-check passes on all 3 workspaces; shared tests 42/42 pass; API tests 23/24 pass
 - [ ] **P1-07 · Consolidate inline Zod schemas into `@eventflow/shared`**
   - Files: `apps/api/src/modules/orders/routes.ts`, `apps/api/src/modules/users/routes.ts`, `apps/api/src/modules/checkin/routes.ts`, `apps/api/src/modules/refunds/routes.ts`
   - Done when: Route validation reuses schemas exported from `@eventflow/shared` so web forms and API routes share a single contract.

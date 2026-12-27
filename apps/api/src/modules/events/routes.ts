@@ -38,7 +38,13 @@ router.get('/', validate(eventListQuerySchema, 'query'), handleListEvents);
 router.get('/:slug', handleGetEvent);
 
 // --- Organizer routes (authenticated) ---
-router.post('/', authenticate, authorizeRoles('organizer', 'admin'), validate(createEventSchema, 'body'), handleCreateEvent);
+router.post(
+  '/',
+  authenticate,
+  authorizeRoles('organizer', 'admin'),
+  validate(createEventSchema, 'body'),
+  handleCreateEvent,
+);
 
 router.patch('/:id', authenticate, validate(updateEventSchema, 'body'), handleUpdateEvent);
 

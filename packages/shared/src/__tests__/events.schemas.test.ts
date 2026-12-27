@@ -5,7 +5,6 @@
 
 import {
   createEventSchema,
-  updateEventSchema,
   submitEventSchema,
   createTicketTypeSchema,
   updateTicketTypeSchema,
@@ -84,6 +83,7 @@ describe('Events Zod Schemas', () => {
     });
 
     it('should default timezone to Africa/Lagos', () => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { timezone, ...rest } = validInput;
       const result = createEventSchema.safeParse(rest);
       expect(result.success).toBe(true);
@@ -167,6 +167,7 @@ describe('Events Zod Schemas', () => {
     });
 
     it('should default maxPerOrder to 10', () => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { maxPerOrder, ...rest } = validInput;
       const result = createTicketTypeSchema.safeParse(rest);
       expect(result.success).toBe(true);
@@ -176,6 +177,7 @@ describe('Events Zod Schemas', () => {
     });
 
     it('should default isHidden to false', () => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { isHidden, ...rest } = validInput;
       const result = createTicketTypeSchema.safeParse(rest);
       expect(result.success).toBe(true);

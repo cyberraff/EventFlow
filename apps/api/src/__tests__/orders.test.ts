@@ -343,12 +343,6 @@ describe('Orders & Inventory Module Integration Tests', () => {
       const successful = results.filter((r) => r.status === 201).length;
       const failed = results.filter((r) => r.status === 409).length;
 
-      console.log(`\nConcurrency test results:`);
-      console.log(`  Total purchases attempted: ${NUM_CONCURRENT_PURCHASES}`);
-      console.log(`  Successful purchases: ${successful}`);
-      console.log(`  Failed purchases (insufficient inventory): ${failed}`);
-      console.log(`  Total: ${successful + failed}`);
-
       // Exactly 10 tickets should be sold
       expect(successful).toBe(TICKETS_AVAILABLE);
       expect(failed).toBe(NUM_CONCURRENT_PURCHASES - TICKETS_AVAILABLE);

@@ -12,7 +12,7 @@ import {
   RefundError,
 } from './service';
 import { getRefundById } from './data';
-import { canManageEvent, canManageEventAsOwner } from '../../utils/access';
+import { canManageEventAsOwner } from '../../utils/access';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
 // ---------------------------------------------------------------------------

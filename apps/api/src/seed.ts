@@ -7,7 +7,6 @@
  *   npm run seed:reset    # Drop and re-seed
  */
 
-import mongoose from 'mongoose';
 import { loadEnv } from './config/env';
 import { connectDB, disconnectDB } from './config/db';
 import { logger } from './config/logger';
@@ -17,7 +16,6 @@ import { TicketTypeModel } from './modules/events/model';
 import { OrderModel } from './modules/orders/model';
 import { hashPassword } from './modules/auth/crypto';
 import { generateOrderNumber } from './modules/orders/data';
-import { RESERVATION_WINDOW_MINUTES } from '@eventflow/shared';
 
 async function seed() {
   try {
@@ -92,7 +90,6 @@ async function seed() {
     // -------------------------------------------------------
     // 4. Create sample events
     // -------------------------------------------------------
-    const now = new Date();
     const futureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days from now
 
     const eventData = [
