@@ -27,6 +27,8 @@ import {
 import { getEnv } from '../../config/env';
 import { logger } from '../../config/logger';
 import { getEventById, getTicketTypeById } from '../events/data';
+import { scheduleOrderExpiry } from '../notifications/service';
+import { RESERVATION_WINDOW_MINUTES } from '@eventflow/shared';
 import type { OrderDocument } from './model';
 
 // ---------------------------------------------------------------------------
@@ -224,6 +226,10 @@ export async function createPendingOrder(input: {
       },
       'Order created with inventory reserved',
     );
+
+    // Schedule expiry job (10 min delay) to release reservation if unpaid
+    const delayMs = RESERVATION_WINDOW_MINUTES * 60 * 1000;
+    await scheduleOrderExpiry(order._id.toString(), delayMs);
 
     return order;
   } catch (err) {
@@ -447,4 +453,16 @@ export async function listEventOrders(
   limit: number,
 ): Promise<{ orders: OrderDocument[]; total: number }> {
   return listOrders({ eventId: new mongoose.Types.ObjectId(eventId) }, page, limit);
+}
+
+// ---------------------------------------------------------------------------
+// List expired pending orders (for expiry sweep safety net)
+// ---------------------------------------------------------------------------
+
+export async function listExpiredOrders(): Promise<OrderDocument[]> {
+  const now = new Date();
+  return OrderModel.find({
+    status: 'pending',
+    reservationExpiresAt: { $lt: now },
+  }).sort({ reservationExpiresAt: 1 });
 }

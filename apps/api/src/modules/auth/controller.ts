@@ -15,6 +15,7 @@ import {
   resetPassword,
   AuthError,
 } from './service';
+import { sendVerificationEmail, sendPasswordResetEmail } from '../notifications/service';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
 // ---------------------------------------------------------------------------
@@ -40,8 +41,8 @@ export async function handleRegister(
   try {
     const { user, verificationToken } = await register(req.body);
 
-    // TODO: Send verification email via notifications module
-    // await emailService.sendVerificationEmail(user.email, verificationToken);
+    // Enqueue verification email (notifications module)
+    await sendVerificationEmail(user.email, verificationToken);
 
     res.status(201).json({
       data: {
@@ -198,8 +199,10 @@ export async function handleForgotPassword(
   try {
     const { resetToken } = await forgotPassword(req.body.email);
 
-    // TODO: Send reset email via notifications module
-    // await emailService.sendPasswordResetEmail(req.body.email, resetToken);
+    // Enqueue reset email only if the email exists (token is non-empty)
+    if (resetToken) {
+      await sendPasswordResetEmail(req.body.email, resetToken);
+    }
 
     // Always return 200 to prevent email enumeration
     res.json({

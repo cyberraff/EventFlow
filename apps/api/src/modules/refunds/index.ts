@@ -7,3 +7,4 @@ import refundsRoutes from './routes';
 
 export { refundsRoutes };
 export type { RefundError } from './service';
+export { processRefund } from './service';

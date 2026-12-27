@@ -10,6 +10,49 @@ import { connectRedis, disconnectRedis, getRedis } from './config/redis';
 import { loadEnv } from './config/env';
 import { logger } from './config/logger';
 import { Worker } from 'bullmq';
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+import type { Job } from 'bullmq';
+import { sendEmailDirectly } from './modules/notifications/service';
+import { closeQueues, addExpirySweepJob, getExpiryQueue } from './modules/notifications/queue';
+import { expireOrder } from './modules/orders/service';
+import { processRefund } from './modules/refunds';
+import type { EmailJobData } from './modules/notifications/emailTypes';
+
+// ---------------------------------------------------------------------------
+// Job processors
+// ---------------------------------------------------------------------------
+
+async function processEmailJob(job: Job<EmailJobData>): Promise<void> {
+  const { data } = job;
+  await sendEmailDirectly(data);
+  logger.info({ jobId: job.id, type: data.type, to: data.to }, 'Email job processed');
+}
+
+async function processRefundJob(job: Job): Promise<void> {
+  const { refundId } = job.data as { refundId: string };
+  await processRefund(refundId);
+  logger.info({ jobId: job.id, refundId }, 'Refund job processed');
+}
+
+async function processExpiryJob(job: Job): Promise<void> {
+  const { orderId } = job.data as { orderId: string };
+  await expireOrder(orderId);
+  logger.info({ jobId: job.id, orderId }, 'Expiry job processed');
+}
+
+async function processExpirySweepJob(): Promise<void> {
+  // Import dynamically to avoid circular dependency
+  const { listExpiredOrders } = await import('./modules/orders/service');
+  const expired = await listExpiredOrders();
+  logger.info({ count: expired.length }, 'Expiry sweep found expired orders');
+  for (const order of expired) {
+    await expireOrder(order._id.toString());
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Worker bootstrap
+// ---------------------------------------------------------------------------
 
 async function bootstrap() {
   try {
@@ -21,33 +64,28 @@ async function bootstrap() {
 
     const redis = getRedis();
 
-    // --- Job processors (stubs — implemented per module in later steps) ---
-    // Email jobs
-    new Worker(
-      'emails',
-      async (job) => {
-        logger.info({ jobId: job.id, name: job.name }, 'Processing email job');
-        // Implemented in notifications module
-      },
-      { connection: redis },
-    );
+    // --- Email worker ---
+    new Worker('emails', processEmailJob, { connection: redis });
 
-    // Refund jobs
-    new Worker(
-      'refunds',
-      async (job) => {
-        logger.info({ jobId: job.id, name: job.name }, 'Processing refund job');
-        // Implemented in refunds module
-      },
-      { connection: redis },
-    );
+    // --- Refund worker ---
+    new Worker('refunds', processRefundJob, { connection: redis });
 
-    // Order expiry jobs (release inventory)
+    // --- Expiry worker ---
+    new Worker('expiry', processExpiryJob, { connection: redis });
+
+    // Add repeatable expiry sweep job as safety net for missed jobs
+    const expiryQueue = getExpiryQueue();
+    await addExpirySweepJob(expiryQueue);
+
+    // Also register a sweep processor on the expiry queue
     new Worker(
       'expiry',
-      async (job) => {
-        logger.info({ jobId: job.id, name: job.name }, 'Processing expiry job');
-        // Implemented in orders/inventory module
+      async (job: Job) => {
+        if (job.name === 'expiry_sweep') {
+          await processExpirySweepJob();
+        } else {
+          await processExpiryJob(job);
+        }
       },
       { connection: redis },
     );
@@ -62,6 +100,7 @@ async function bootstrap() {
 async function shutdown(signal: string) {
   logger.info({ signal }, '🛑 Worker shutting down...');
   try {
+    await closeQueues();
     await disconnectDB();
     await disconnectRedis();
     logger.info('✅ Worker graceful shutdown complete');

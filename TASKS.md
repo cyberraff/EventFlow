@@ -196,13 +196,20 @@ Wire up the stubbed/missing pieces so the entire **register → browse → reser
   - Free orders (`totalKobo === 0`): skip Paystack, confirm order, mark `paid`, issue tickets immediately
   - `handlePaystackWebhook`: expired reservation + late payment → tries re-reservation; if stock unavailable, auto-refund via Paystack; after successful confirmation, triggers `issueTicketsForOrder` within same transaction
   - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
-- [ ] **P2-03 · Implement BullMQ queues, worker processors & periodic expiry sweep**
-  - Files: `apps/api/src/worker.ts`, new queue/notifications module under `apps/api/src/modules/notifications/`
-  - Add email provider interface (`mock` + `resend` / `brevo`).
-  - Enqueue delayed `expiry` job when a pending order is created (10 min delay) + add repeatable sweep job as safety net for missed jobs.
-  - Implement `emails` worker (verification, password reset, order confirmation with tickets/QR link, refund updates, event cancellation, organizer approval result) with retry + backoff.
-  - Implement `refunds` worker (calls Paystack refund API idempotently, updates refund & ticket statuses).
-  - Wire `handleRegister` and `handleForgotPassword` to enqueue emails (stop relying on `TODO`s).
+- [x] **P2-03 · Implement BullMQ queues, worker processors & periodic expiry sweep** _(2026-12-27)_
+  - Files: `apps/api/src/worker.ts`, `apps/api/src/modules/notifications/` (new), `apps/api/src/modules/orders/service.ts`, `apps/api/src/modules/refunds/service.ts`, `apps/api/src/modules/refunds/index.ts`, `apps/api/src/modules/auth/controller.ts`
+  - Created `apps/api/src/modules/notifications/` module:
+    - `emailTypes.ts` — EmailJobType union + EmailJobData interface + EmailProvider interface
+    - `provider.ts` — MockEmailProvider (dev/test) + ResendEmailProvider (production) + createEmailProvider factory
+    - `queue.ts` — BullMQ Queue instances (emails, refunds, expiry) + enqueue helpers + closeQueues + addExpirySweepJob
+    - `service.ts` — sendVerificationEmail, sendPasswordResetEmail, sendOrderConfirmationEmail, sendRefundUpdateEmail, sendEventCancellationEmail, sendOrganizerApprovalEmail, sendEmailDirectly, scheduleOrderExpiry, scheduleRefundJob
+    - `index.ts` — public API exports
+  - `worker.ts` — real job processors for emails, refunds, expiry; repeatable expiry sweep job (5 min); graceful shutdown with closeQueues
+  - `orders/service.ts` — createPendingOrder now enqueues expiry job (10 min delay); added listExpiredOrders for sweep
+  - `refunds/service.ts` — added processRefund (Paystack refund + cancel tickets + update order status)
+  - `refunds/index.ts` — exports processRefund
+  - `auth/controller.ts` — handleRegister enqueues verification email; handleForgotPassword enqueues reset email
+  - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
 - [ ] **P2-04 · Wire event cancellation fan-out, staff invites & cover image upload**
   - Files: `apps/api/src/modules/events/routes.ts`, `apps/api/src/modules/events/controller.ts`, `apps/api/src/modules/events/service.ts`, `apps/api/package.json`
   - Wire `handleCancelEvent` to call `cancelEventFanOut` and enqueue refund jobs for all paid orders.

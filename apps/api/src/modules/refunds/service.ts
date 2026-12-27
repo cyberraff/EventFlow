@@ -337,6 +337,102 @@ export async function decideRefund(input: {
 }
 
 // ---------------------------------------------------------------------------
+// Process refund via Paystack (called by refunds worker)
+// ---------------------------------------------------------------------------
+
+export async function processRefund(refundId: string): Promise<RefundDocument> {
+  const refund = await getRefundById(refundId);
+  if (!refund) {
+    throw new RefundError('refund_not_found', 'Refund request not found', 404);
+  }
+
+  if (refund.status !== 'requested' && refund.status !== 'approved') {
+    throw new RefundError('invalid_refund_status', `Refund is already ${refund.status}`, 400);
+  }
+
+  refund.status = 'processing';
+  await refund.save();
+
+  // Get order and payment for Paystack refund
+  const order = await getOrderById(refund.orderId.toString());
+  if (!order) {
+    refund.status = 'failed';
+    await refund.save();
+    throw new RefundError('order_not_found', 'Order not found', 404);
+  }
+
+  const payment = await getPaymentByReference(order.paystackReference!);
+  if (!payment || payment.status !== 'success') {
+    refund.status = 'failed';
+    await refund.save();
+    throw new RefundError('payment_not_found', 'No successful payment found for this order', 400);
+  }
+
+  // Call Paystack refund API (external call — must NOT run inside a DB transaction)
+  const paystackSecretKey = getEnv().PAYSTACK_SECRET_KEY;
+  const refundResult = await paystackRefund(
+    paystackSecretKey,
+    payment.reference,
+    refund.amountKobo,
+  );
+
+  if (!refundResult.success) {
+    refund.status = 'failed';
+    await refund.save();
+    logger.error(
+      { refundId, orderId: refund.orderId, error: refundResult.error },
+      'Paystack refund failed',
+    );
+    throw new RefundError('refund_failed', refundResult.error || 'Paystack refund failed', 500);
+  }
+
+  // Complete the refund atomically in a transaction
+  const session: ClientSession = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    // Cancel the tickets included in this refund
+    await cancelTicketsByIds(refund.ticketIds, session);
+
+    // Update refund as completed
+    refund.status = 'completed';
+    refund.providerRefundId = refundResult.refundId;
+    await refund.save({ session });
+
+    // Recompute order status
+    const remainingTickets = await getTicketByOrderId(order._id.toString(), session);
+    const hasRemainingValid = remainingTickets.some((t) => t.status === 'valid');
+    order.status = hasRemainingValid ? 'partially_refunded' : 'refunded';
+    await order.save({ session });
+
+    await session.commitTransaction();
+
+    logger.info(
+      {
+        refundId,
+        orderId: order._id,
+        amountKobo: refund.amountKobo,
+        providerRefundId: refundResult.refundId,
+      },
+      'Refund processed by worker',
+    );
+
+    return refund;
+  } catch (err) {
+    try {
+      await session.abortTransaction();
+    } catch {
+      // Transaction may already be aborted
+    }
+    if (err instanceof RefundError) throw err;
+    logger.error({ err, refundId }, 'Refund processing failed');
+    throw new RefundError('refund_processing_failed', 'Refund processing failed', 500);
+  } finally {
+    session.endSession();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Cancel event fan-out — queue refunds for all paid orders
 // ---------------------------------------------------------------------------
 
