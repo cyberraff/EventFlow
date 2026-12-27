@@ -178,13 +178,17 @@ Make every existing endpoint structurally correct and testable with `mongodb-mem
 
 Wire up the stubbed/missing pieces so the entire **register → browse → reserve → pay → issue ticket → PDF/email → check-in → refund** flow actually works end-to-end.
 
-- [ ] **P2-01 · Implement ticket issuance, listing & PDF/QR generation**
-  - Files: `apps/api/src/modules/tickets/service.ts`, `apps/api/src/modules/tickets/controller.ts`, `apps/api/src/modules/tickets/data.ts`, `apps/api/package.json`
-  - Install `qrcode` and `pdfkit` (plus `@types/qrcode`, `@types/pdfkit`).
-  - Implement:
-    - `issueTicketsForOrder(orderId, session?)` — idempotent (skip if tickets already exist for order), creates one ticket per unit with unique `code`.
-    - `GET /api/v1/tickets` — returns authenticated user's tickets (with event & ticket type info + signed QR payload).
-    - `GET /api/v1/tickets/:id/pdf` — ownership-checked, generates PDF containing event details, ticket code, and embedded QR image.
+- [x] **P2-01 · Implement ticket issuance, listing & PDF/QR generation** _(2026-12-27)_
+  - Files: `apps/api/src/modules/tickets/service.ts`, `apps/api/src/modules/tickets/controller.ts`, `apps/api/src/modules/tickets/data.ts`, `apps/api/src/modules/tickets/model.ts`, `apps/api/src/modules/tickets/routes.ts`, `apps/api/src/modules/tickets/index.ts`, `apps/api/package.json`
+  - Installed `qrcode` and `pdfkit` (plus `@types/qrcode`, `@types/pdfkit`)
+  - `issueTicketsForOrder(orderId, session?)` — idempotent (skips if tickets already exist), creates one ticket per unit with unique code, accepts optional session
+  - `data.ts`: added `createTicket` with session support, `getTicketByIdPopulated`, `listTicketsByOwner`
+  - `model.ts`: added `createdAt`/`updatedAt` to TicketDocument
+  - `controller.ts`: implemented `handleGetMyTickets` (returns tickets with event/ticket type info + signed QR payload), `handleIssueTicketsForOrder` (POST /tickets/issue), `handleDownloadTicketPdf` (generates PDF with event details, ticket code, embedded QR image)
+  - `routes.ts`: added `POST /tickets/issue` endpoint
+  - `index.ts`: exports `issueTicketsForOrder`, `listTicketsForUser`, `signQrPayload`, `verifyQrPayload`
+  - `pdfkit` imported lazily inside handler to avoid ESM/CJS issues in Jest
+  - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
 - [ ] **P2-02 · Complete Paystack payment lifecycle & free orders**
   - Files: `apps/api/src/modules/payments/controller.ts`, `apps/api/src/modules/payments/service.ts`, `apps/api/src/modules/orders/service.ts`
   - Wire `organizerSubaccountCode` (from organizer user profile) and `platformFeeKobo` into `initializePayment`.

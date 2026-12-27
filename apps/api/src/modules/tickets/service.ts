@@ -9,7 +9,15 @@
  */
 
 import crypto from 'crypto';
-import { getTicketById } from './data';
+import { ClientSession, Types } from 'mongoose';
+import { getOrderById } from '../orders/data';
+import {
+  createTicket,
+  getTicketById,
+  getTicketByIdPopulated,
+  getTicketByOrderId,
+  listTicketsByOwner,
+} from './data';
 import { getEnv } from '../../config/env';
 import { logger } from '../../config/logger';
 import type { TicketDocument } from './model';
@@ -98,11 +106,114 @@ export function verifyQrPayload(
 // Called after payment confirmation (one ticket per unit purchased)
 // ---------------------------------------------------------------------------
 
-export async function issueTicketsForOrder(orderId: string): Promise<TicketDocument[]> {
-  // TODO: Fetch order items from orders service to get quantities per ticket type
-  // For now, this is a placeholder that will be called from orders/payments flow
-  logger.info({ orderId }, 'Ticket issuance called - stub');
-  return [];
+export async function issueTicketsForOrder(
+  orderId: string,
+  session?: ClientSession,
+): Promise<TicketDocument[]> {
+  // Idempotency: if tickets already exist for this order, return them
+  const existing = await getTicketByOrderId(orderId, session);
+  if (existing.length > 0) {
+    return existing;
+  }
+
+  // Fetch the order
+  const order = await getOrderById(orderId);
+  if (!order) {
+    throw new TicketError('order_not_found', 'Order not found', 404);
+  }
+
+  if (order.status !== 'paid') {
+    throw new TicketError('order_not_paid', 'Tickets can only be issued for paid orders', 400);
+  }
+
+  const tickets: TicketDocument[] = [];
+
+  // Create one ticket per unit purchased
+  for (const item of order.items) {
+    for (let i = 0; i < item.quantity; i++) {
+      const code = await generateTicketCode();
+      const ticket = await createTicket(
+        {
+          orderId: new Types.ObjectId(orderId),
+          eventId: order.eventId,
+          ticketTypeId: item.ticketTypeId,
+          ownerId: order.userId,
+          code,
+          status: 'valid',
+        },
+        session,
+      );
+      tickets.push(ticket);
+    }
+  }
+
+  logger.info({ orderId, ticketCount: tickets.length }, 'Tickets issued for order');
+
+  return tickets;
+}
+
+export async function listTicketsForUser(userId: string): Promise<
+  Array<{
+    _id: Types.ObjectId;
+    orderId: Types.ObjectId;
+    eventId: Types.ObjectId;
+    ticketTypeId: Types.ObjectId;
+    ownerId: Types.ObjectId;
+    code: string;
+    status: string;
+    createdAt: Date;
+    event: {
+      _id: Types.ObjectId;
+      title: string;
+      slug: string;
+      startsAt: Date;
+      endsAt: Date;
+      venue: { name: string; address: string; city: string };
+      category: string;
+      coverImage?: string;
+    };
+    ticketType: {
+      _id: Types.ObjectId;
+      name: string;
+      priceKobo: number;
+    };
+    qrPayload: string;
+  }>
+> {
+  const tickets = await listTicketsByOwner(userId);
+
+  return tickets.map((ticket) => {
+    const event = ticket.eventId as any;
+    const ticketType = ticket.ticketTypeId as any;
+    const qrPayload = signQrPayload(ticket._id.toString(), ticket.code, ticket.eventId.toString());
+
+    return {
+      _id: ticket._id,
+      orderId: ticket.orderId,
+      eventId: ticket.eventId,
+      ticketTypeId: ticket.ticketTypeId,
+      ownerId: ticket.ownerId,
+      code: ticket.code,
+      status: ticket.status,
+      createdAt: ticket.createdAt,
+      event: {
+        _id: event._id,
+        title: event.title,
+        slug: event.slug,
+        startsAt: event.startsAt,
+        endsAt: event.endsAt,
+        venue: event.venue,
+        category: event.category,
+        coverImage: event.coverImage,
+      },
+      ticketType: {
+        _id: ticketType._id,
+        name: ticketType.name,
+        priceKobo: ticketType.priceKobo,
+      },
+      qrPayload,
+    };
+  });
 }
 
 export async function generateTicketCode(): Promise<string> {
@@ -113,3 +224,5 @@ export async function generateTicketCode(): Promise<string> {
 export async function getTicketDetail(ticketId: string): Promise<TicketDocument | null> {
   return getTicketById(ticketId);
 }
+
+export { getTicketByIdPopulated };

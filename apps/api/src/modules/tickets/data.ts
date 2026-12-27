@@ -10,13 +10,25 @@ import { Types, type ClientSession } from 'mongoose';
 // Ticket CRUD
 // ---------------------------------------------------------------------------
 
-export async function createTicket(data: Partial<TicketDocument>): Promise<TicketDocument> {
-  const ticket = await TicketModel.create(data);
-  return ticket;
+export async function createTicket(
+  data: Partial<TicketDocument>,
+  session?: ClientSession,
+): Promise<TicketDocument> {
+  if (session) {
+    const [ticket] = await TicketModel.create([data], { session });
+    return ticket;
+  }
+  return TicketModel.create(data);
 }
 
 export async function getTicketById(id: string): Promise<TicketDocument | null> {
   return TicketModel.findById(id);
+}
+
+export async function getTicketByIdPopulated(
+  id: string,
+): Promise<(TicketDocument & { eventId: any; ticketTypeId: any }) | null> {
+  return TicketModel.findById(id).populate('eventId').populate('ticketTypeId');
 }
 
 export async function getTicketByCode(code: string): Promise<TicketDocument | null> {
@@ -28,6 +40,18 @@ export async function getTicketByOrderId(
   session?: ClientSession,
 ): Promise<TicketDocument[]> {
   const query = TicketModel.find({ orderId: new Types.ObjectId(orderId) });
+  if (session) query.session(session);
+  return query;
+}
+
+export async function listTicketsByOwner(
+  ownerId: string,
+  session?: ClientSession,
+): Promise<TicketDocument[]> {
+  const query = TicketModel.find({ ownerId: new Types.ObjectId(ownerId) })
+    .populate('eventId')
+    .populate('ticketTypeId')
+    .sort({ createdAt: -1 });
   if (session) query.session(session);
   return query;
 }

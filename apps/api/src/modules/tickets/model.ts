@@ -21,6 +21,8 @@ export interface TicketDocument extends Document {
   usedAt?: Date;
   usedBy?: Types.ObjectId;
   holderName?: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const ticketSchema = new Schema<TicketDocument>(
