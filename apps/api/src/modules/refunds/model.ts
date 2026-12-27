@@ -28,7 +28,7 @@ export interface RefundDocument extends Document {
 
 const refundSchema = new Schema<RefundDocument>(
   {
-    orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true, index: true },
+    orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true },
     eventId: { type: Schema.Types.ObjectId, ref: 'Event', required: true, index: true },
     ticketIds: [{ type: Schema.Types.ObjectId, ref: 'Ticket' }],
     amountKobo: { type: Number, required: true, min: 0 },

@@ -29,7 +29,14 @@ export function getRedis(): IORedis {
 export async function connectRedis(): Promise<void> {
   const client = getRedis();
   if (redisClient?.status === 'ready') return;
-  await client.connect();
+  try {
+    await client.connect();
+  } catch (err) {
+    logger.warn(
+      { err },
+      '⚠️  Redis unavailable — BullMQ queues and caching will not work until Redis is running',
+    );
+  }
 }
 
 export async function disconnectRedis(): Promise<void> {
