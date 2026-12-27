@@ -19,6 +19,7 @@ import { ticketsRoutes } from './modules/tickets';
 import { checkinRoutes } from './modules/checkin';
 import { refundsRoutes } from './modules/refunds';
 import { analyticsRoutes } from './modules/analytics';
+import { adminRoutes } from './modules/admin';
 import { handleGetOrganizerStats, handleGetAdminStats } from './modules/analytics/controller';
 import { authenticate } from './middleware/auth';
 import { authorizeRoles } from './middleware/rbac';
@@ -87,6 +88,7 @@ export function createApp(): Application {
     handleGetOrganizerStats,
   );
   app.get('/api/v1/admin/stats', authenticate, authorizeRoles('admin'), handleGetAdminStats);
+  app.use('/api/v1/admin', adminRoutes);
   app.use('/api/v1', (_req, res) => {
     res.status(404).json({
       error: {

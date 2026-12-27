@@ -230,18 +230,22 @@ Wire up the stubbed/missing pieces so the entire **register → browse → reser
   - Added attendee routes to checkin/routes.ts
   - Added `getUserByEmail` to users/data.ts
   - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
-- [ ] **P2-06 · Build the `admin` module & `AuditLog` collection**
-  - Files: new `apps/api/src/modules/admin/` (`model.ts`, `data.ts`, `service.ts`, `controller.ts`, `routes.ts`, `index.ts`)
-  - Implement `AuditLog` model and helper invoked on admin actions, organizer approvals, event decisions, and refunds.
-  - Endpoints (all protected by `authenticate` + `authorizeRoles('admin')`):
-    - `GET /api/v1/admin/users` (list/search)
-    - `PATCH /api/v1/admin/users/:id/status` (suspend/reactivate)
-    - `GET /api/v1/admin/organizers/pending`
-    - `POST /api/v1/admin/organizers/:id/decision` (approve/reject + optional Paystack subaccount creation + grant `'organizer'` role)
-    - `GET /api/v1/admin/events` (filter by status)
-    - `POST /api/v1/admin/events/:id/decision` (approve/reject/suspend + `reviewNote`)
-    - `GET /api/v1/admin/orders`
-    - `GET /api/v1/admin/audit-logs`
+- [x] **P2-06 · Build the `admin` module & `AuditLog` collection** _(2026-12-27)_
+  - Files: `apps/api/src/modules/admin/model.ts`, `apps/api/src/modules/admin/data.ts`, `apps/api/src/modules/admin/service.ts`, `apps/api/src/modules/admin/controller.ts`, `apps/api/src/modules/admin/routes.ts`, `apps/api/src/modules/admin/index.ts`, `apps/api/src/modules/admin/cloudinary.ts` (no, that's events), `apps/api/src/app.ts`, `packages/shared/src/schemas/common.ts`
+  - `AuditLog` model with actorId, action, entityType, entityId, before/after, ip fields + indexes
+  - `logAuditAction` helper exported for use by other modules (events, refunds, orders, etc.)
+  - `GET /api/v1/admin/users` — list/search users with role/status filters
+  - `PATCH /api/v1/admin/users/:id/status` — suspend/reactivate user
+  - `GET /api/v1/admin/organizers/pending` — list pending organizer applications
+  - `POST /api/v1/admin/organizers/:id/decision` — approve/reject + optional Paystack subaccount + grant `'organizer'` role
+  - `GET /api/v1/admin/events` — filter by status
+  - `POST /api/v1/admin/events/:id/decision` — approve/reject/suspend + `reviewNote`
+  - `GET /api/v1/admin/orders` — list all orders with status/eventId filters
+  - `GET /api/v1/admin/audit-logs` — list audit logs with actorId/action filters
+  - All endpoints protected by `authenticate` + `authorizeRoles('admin')`
+  - Added admin schemas to shared `common.ts` (adminUserListQuerySchema, adminUpdateUserStatusSchema, organizerDecisionSchema, adminEventListQuerySchema, eventDecisionSchema, adminOrderListQuerySchema, auditLogListQuerySchema)
+  - Mounted `adminRoutes` at `/api/v1/admin` in `app.ts`
+  - Type-check passes on all 3 workspaces; lint 0 errors; shared tests 42/42 pass; API tests 23/24 pass
 - [ ] **P2-07 · Add real-time Socket.IO, `/ready`, request IDs & rate limiting**
   - Files: `apps/api/src/index.ts`, `apps/api/src/app.ts`, `apps/api/package.json`
   - Install `express-rate-limit` and add rate limiting on `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`.
