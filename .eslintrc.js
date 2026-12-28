@@ -38,7 +38,7 @@ module.exports = {
         ecmaFeatures: { jsx: true },
       },
       settings: {
-        react: { version: '18.2' },
+        react: { version: '19.3' },
       },
       rules: {
         'react/prop-types': 'off',

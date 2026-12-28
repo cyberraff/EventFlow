@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Clock, CreditCard, XCircle } from 'lucide-react';
-import { ordersApi } from '@/lib/api';
+import { ordersApi, ticketsApi } from '@/lib/api';
 import { ErrorMessage, Loader } from '@/components/Loader';
 import { formatDateTime, formatNaira, getApiErrorMessage } from '@/lib/utils';
 import type { OrderDetail } from '@/types';
@@ -71,6 +71,94 @@ export function OrderStatusPage() {
     },
   });
 
+  // Refund request state
+  const [refundModalOpen, setRefundModalOpen] = useState(false);
+  const [refundReason, setRefundReason] = useState('');
+  const [selectedTicketIds, setSelectedTicketIds] = useState<string[]>([]);
+  const [refundTickets, setRefundTickets] = useState<{ id: string; code: string }[]>([]);
+  const [loadingTickets, setLoadingTickets] = useState(false);
+
+  const refundMutation = useMutation({
+    mutationFn: async () => {
+      await ordersApi.requestRefund(order!.id, {
+        ticketIds: selectedTicketIds,
+        reason: refundReason,
+      });
+    },
+    onSuccess: () => {
+      setRefundModalOpen(false);
+      setRefundReason('');
+      setSelectedTicketIds([]);
+      queryClient.invalidateQueries({ queryKey: ['order', id] });
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+    },
+    onError: (err) => {
+      setActionError(getApiErrorMessage(err, 'Failed to request refund.'));
+    },
+  });
+
+  const fetchTicketsForOrder = async () => {
+    setLoadingTickets(true);
+    try {
+      const res = await ticketsApi.listMine();
+      const tickets = (res.data?.data || []).filter(
+        (t: any) => t.orderId === order!.id && t.status === 'valid',
+      );
+      setRefundTickets(tickets.map((t: any) => ({ id: t._id, code: t.code })));
+      setSelectedTicketIds(tickets.map((t: any) => t._id));
+    } catch {
+      setRefundTickets([]);
+      setSelectedTicketIds([]);
+    } finally {
+      setLoadingTickets(false);
+    }
+  };
+
+  const openRefundModal = () => {
+    setActionError('');
+    void fetchTicketsForOrder();
+    setRefundModalOpen(true);
+  };
+
+  const closeRefundModal = () => {
+    setRefundModalOpen(false);
+    setRefundReason('');
+    setSelectedTicketIds([]);
+    setRefundTickets([]);
+  };
+
+  const toggleTicket = (ticketId: string) => {
+    setSelectedTicketIds((prev) =>
+      prev.includes(ticketId) ? prev.filter((id) => id !== ticketId) : [...prev, ticketId],
+    );
+  };
+
+  const isTicketSelected = (ticketId: string) => selectedTicketIds.includes(ticketId);
+
+  const allTicketsSelected =
+    refundTickets.length > 0 && selectedTicketIds.length === refundTickets.length;
+
+  const toggleAllTickets = () => {
+    if (allTicketsSelected) {
+      setSelectedTicketIds([]);
+    } else {
+      setSelectedTicketIds(refundTickets.map((t) => t.id));
+    }
+  };
+
+  const submitRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundReason.trim()) {
+      setActionError('Reason is required.');
+      return;
+    }
+    if (selectedTicketIds.length === 0) {
+      setActionError('Please select at least one ticket.');
+      return;
+    }
+    await refundMutation.mutateAsync();
+  };
+
   if (isLoading) return <Loader />;
   if (error || !order) {
     return (
@@ -83,7 +171,7 @@ export function OrderStatusPage() {
     );
   }
 
-  const remainingMs = new Date(order.reservationExpiresAt).getTime() - now;
+  const remainingMs = new Date(order!.reservationExpiresAt).getTime() - now;
   const reservationExpired = order.status === 'pending' && remainingMs <= 0;
 
   return (
@@ -167,9 +255,19 @@ export function OrderStatusPage() {
         {/* Actions */}
         <div className="flex flex-wrap gap-3">
           {order.status === 'paid' && (
-            <Link to="/tickets" className="btn btn-primary flex-1">
-              View My Tickets
-            </Link>
+            <>
+              <Link to="/tickets" className="btn btn-primary flex-1">
+                View My Tickets
+              </Link>
+              <button
+                type="button"
+                onClick={openRefundModal}
+                disabled={refundMutation.isPending}
+                className="btn btn-outline flex-1 gap-2"
+              >
+                {refundMutation.isPending ? 'Requesting...' : 'Request Refund'}
+              </button>
+            </>
           )}
 
           {order.status === 'pending' && !reservationExpired && order.totalKobo > 0 && (
@@ -205,6 +303,126 @@ export function OrderStatusPage() {
             All Orders
           </Link>
         </div>
+
+        {/* Refund Request Modal */}
+        {refundModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center">
+            <div
+              className="fixed inset-0 bg-black/50 backdrop-blur-sm"
+              onClick={closeRefundModal}
+            />
+            <div className="relative bg-white rounded-lg shadow-2xl w-full max-w-md mx-4 p-6 max-h-[80vh] overflow-y-auto">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-bold text-gray-900">Request Refund</h2>
+                <button
+                  type="button"
+                  onClick={closeRefundModal}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  <XCircle className="h-5 w-5" />
+                </button>
+              </div>
+
+              {loadingTickets ? (
+                <div className="flex flex-col items-center justify-center py-10">
+                  <Loader />
+                  <p className="mt-2 text-sm text-gray-600">Loading tickets...</p>
+                </div>
+              ) : (
+                <>
+                  <form onSubmit={submitRefund} className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Select Tickets to Refund
+                      </label>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-sm text-gray-600">
+                          {selectedTicketIds.length} of {refundTickets.length} selected
+                        </span>
+                        <button
+                          type="button"
+                          onClick={toggleAllTickets}
+                          className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                        >
+                          {allTicketsSelected ? 'Deselect All' : 'Select All'}
+                        </button>
+                      </div>
+                      <div className="space-y-2 max-h-40 overflow-y-auto rounded-lg border border-gray-200 p-3 bg-gray-50">
+                        {refundTickets.map((ticket) => (
+                          <div
+                            key={ticket.id}
+                            className={`flex items-center gap-3 p-2 rounded-md cursor-pointer ${
+                              isTicketSelected(ticket.id)
+                                ? 'bg-indigo-50 border-indigo-200'
+                                : 'bg-white border-transparent hover:bg-gray-100'
+                            }`}
+                            onClick={() => toggleTicket(ticket.id)}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isTicketSelected(ticket.id)}
+                              onChange={() => toggleTicket(ticket.id)}
+                              className="w-4 h-4 text-indigo-600 rounded border-gray-300"
+                            />
+                            <div>
+                              <p className="text-sm font-medium text-gray-900">
+                                Ticket {ticket.code}
+                              </p>
+                              <p className="text-xs text-gray-500">
+                                Ticket Type: {ticket.id.slice(0, 8)}...
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Reason for Refund
+                      </label>
+                      <textarea
+                        value={refundReason}
+                        onChange={(e) => setRefundReason(e.target.value)}
+                        placeholder="Please explain why you are requesting a refund (minimum 10 characters)..."
+                        rows={4}
+                        className="w-full rounded-lg border border-gray-300 p-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        minLength={10}
+                        maxLength={1000}
+                        required
+                      />
+                      <p className="text-xs text-gray-500 mt-1">
+                        {refundReason.length}/1000 characters
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+                      <button
+                        type="button"
+                        onClick={closeRefundModal}
+                        disabled={refundMutation.isPending}
+                        className="btn btn-secondary"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={
+                          refundMutation.isPending ||
+                          selectedTicketIds.length === 0 ||
+                          refundReason.trim().length < 10
+                        }
+                        className="btn btn-primary"
+                      >
+                        {refundMutation.isPending ? 'Requesting...' : 'Request Refund'}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

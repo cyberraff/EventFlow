@@ -271,17 +271,21 @@ Wire up the stubbed/missing pieces so the entire **register → browse → reser
 
 Fix broken existing pages first, then build missing views from spec section 10.
 
-- [~] **P3-01 · Align React versions & install missing web dependencies** _(partial — stray `apps/web/src/tsconfig.json` removed)_
-  - Remaining: Align `react` / `react-dom` major version with `@types/react` / `@types/react-dom` (currently installed: React `19.3.1` vs types `18.3.33`), update `.eslintrc.js` React version, and install `@eventflow/shared`, `zod`, `react-hook-form`, `@hookform/resolvers`, `socket.io-client`, and a mobile QR scanner lib (e.g. `html5-qrcode`).
+- [x] **P3-01 · Align React versions & install missing web dependencies** _(2026-12-28)_
+  - Aligned `react`/`react-dom` ^19.3.1 with `@types/react`/`@types/react-dom` ^19.0.0
+  - Updated `.eslintrc.js` React version from 18.2 to 19.3
+  - Installed `@eventflow/shared`, `zod`, `react-hook-form`, `@hookform/resolvers`, `socket.io-client`, `html5-qrcode`
+  - Type-check and lint pass on apps/web
 - [x] **P3-02 · Refactor API client & auth state management** _(2026-12-23)_
   - Refactored `apps/web/src/lib/api.ts` to match actual mounted API routes (including `/users/me`, `/orders/:id/pay`, `/events/:id/checkin`, `/organizer/stats`), enabled `withCredentials: true`, switched access token to in-memory storage, added single-flight 401 refresh interceptor, and added `apps/web/src/context/AuthContext.tsx`.
   - Note: Once backend `P1-02` moves `/users/me` → `/me` and `/users/organizers/apply` → `/organizers/apply`, update `usersApi` paths in `apps/web/src/lib/api.ts`.
-- [x] **P3-03 · Fix existing broken pages & Navbar** _(2026-12-23 — camera QR scanner deferred to P3-01 package install)_
-  - Fixed `Navbar.tsx` (`Link`/`NavLink`, mobile drawer, role-based links, `useAuth` logout), `RegisterPage.tsx` (email-verification flow + dev token link), `EventDetailPage.tsx` (removed duplicate `EventCard`, controlled ticket quantities, subtotal, wired `ordersApi.create`), `TicketsPage.tsx` (handles both response shapes, QR payload view, PDF hook), `CheckinPage.tsx` (event selector + manual Event ID, calls `/events/:id/checkin`, scan stats, 5-state UI), `OrganizerDashboard.tsx` (calls `/organizer/stats`, relative bar heights, fee/refund breakdown), `EventsPage.tsx` (debounced search, date filters, pagination, empty/error states), and `HomePage.tsx`.
-  - Remaining after `P3-01`: wire live camera QR scanning into `CheckinPage.tsx`.
-- [x] **P3-04 · Build missing public & attendee pages** _(2026-12-23 — refund request modal still pending)_
-  - Added `VerifyEmailPage.tsx` (`/verify-email`), `ForgotPasswordPage.tsx` (`/forgot-password`), `ResetPasswordPage.tsx` (`/reset-password`), `OrdersPage.tsx` (`/orders`), `OrderStatusPage.tsx` (`/orders/:id/status` with countdown, Paystack redirect, cancel, polling), `ProfilePage.tsx` (`/profile` + organizer application), and 404 route.
-  - Remaining: add refund request UI on paid orders (`POST /orders/:id/refund-requests`).
+- [x] **P3-03 · Fix existing broken pages & Navbar** _(2026-12-28)_
+  - Fixed `Navbar.tsx`, `RegisterPage.tsx`, `EventDetailPage.tsx`, `TicketsPage.tsx`, `CheckinPage.tsx` (added live camera QR scanning via `html5-qrcode`), `OrganizerDashboard.tsx`, `EventsPage.tsx`, `HomePage.tsx`.
+  - All tasks complete.
+- [x] **P3-04 · Build missing public & attendee pages** _(2026-12-28)_
+  - Added `VerifyEmailPage.tsx`, `ForgotPasswordPage.tsx`, `ResetPasswordPage.tsx`, `OrdersPage.tsx`, `OrderStatusPage.tsx`, `ProfilePage.tsx`, `404` route.
+  - Added refund request UI on paid orders: `POST /orders/:id/refund-requests` with modal for ticket selection and reason input.
+  - All tasks complete.
 - [ ] **P3-05 · Build missing organizer & admin pages**
   - Create / Edit Event wizard (`/organizer/events/new`, `/organizer/events/:id/edit`): details → ticket types → cover image → preview & submit/publish
   - Organizer Event Management (`/organizer/events/:id`): live stats, attendee list + search + CSV download, refund requests approve/reject, staff management, cancel event

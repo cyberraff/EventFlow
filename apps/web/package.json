@@ -11,8 +11,8 @@
     "type-check": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/react": "^18.2.0",
-    "@types/react-dom": "^18.2.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.2.0",
     "autoprefixer": "^10.4.0",
     "postcss": "^8.4.0",
@@ -21,13 +21,19 @@
     "vite": "^5.0.0"
   },
   "dependencies": {
+    "@eventflow/shared": "^1.0.0",
+    "@hookform/resolvers": "^7.0.36",
     "@tanstack/react-query": "^5.108.9",
     "axios": "^1.22.0",
     "clsx": "^2.1.1",
+    "html5-qrcode": "^2.3.9",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-hook-form": "^7.94.0",
     "react-router-dom": "^7.18.8",
-    "tailwind-merge": "^3.7.3"
+    "socket.io-client": "^4.8.4",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^4.6.7"
   }
 }

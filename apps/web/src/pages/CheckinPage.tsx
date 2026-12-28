@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, QrCode, XCircle } from 'lucide-react';
+import { Html5Qrcode } from 'html5-qrcode';
 import { eventsApi } from '@/lib/api';
 import { ErrorMessage } from '@/components/Loader';
 import { getApiErrorMessage } from '@/lib/utils';
@@ -46,6 +47,12 @@ export function CheckinPage() {
   const [result, setResult] = useState<CheckinResult | null>(null);
   const [error, setError] = useState('');
 
+  // Camera QR scanner state
+  const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const html5QrcodeRef = useRef<InstanceType<typeof Html5Qrcode> | null>(null);
+  const cameraContainerRef = useRef<HTMLDivElement>(null);
+
   const eventId = manualEventId.trim() || selectedEventId;
 
   const { data: events = [] } = useQuery<Event[]>({
@@ -65,29 +72,28 @@ export function CheckinPage() {
     enabled: !!eventId,
   });
 
-  const handleScan = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleScanFromPayload = async (payload: string): Promise<void> => {
     setError('');
     setResult(null);
 
     if (!eventId) {
-      setError('Select an event (or enter an event ID) before validating tickets.');
+      setError('Select an event (or enter an event ID) before scanning.');
       return;
     }
 
-    const trimmed = input.trim();
+    const trimmed = payload.trim();
     if (!trimmed) {
-      setError('Enter a ticket code or QR payload.');
+      setError('No ticket code or QR payload detected.');
       return;
     }
 
-    const payload = trimmed.split('.').length >= 3 ? { qrPayload: trimmed } : { code: trimmed };
+    const parsedPayload =
+      trimmed.split('.').length >= 3 ? { qrPayload: trimmed } : { code: trimmed };
 
     setSubmitting(true);
     try {
-      const res = await eventsApi.checkin(eventId, payload);
+      const res = await eventsApi.checkin(eventId, parsedPayload);
       setResult(res.data.data);
-      setInput('');
       queryClient.invalidateQueries({ queryKey: ['checkin-stats', eventId] });
     } catch (err) {
       setError(getApiErrorMessage(err, 'Check-in failed.'));
@@ -96,6 +102,70 @@ export function CheckinPage() {
     }
   };
 
+  const handleScan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await handleScanFromPayload(input);
+    setInput('');
+  };
+
+  const startCamera = async (): Promise<void> => {
+    if (!cameraContainerRef.current) {
+      setCameraError('Camera container not available.');
+      return;
+    }
+
+    setCameraError('');
+    const qrScanner = new Html5Qrcode(cameraContainerRef.current.id);
+    html5QrcodeRef.current = qrScanner;
+
+    try {
+      await qrScanner.start(
+        { facingMode: 'environment' },
+        {
+          fps: 10,
+          qrbox: { width: 250, height: 250 },
+        },
+        (decodedText: string) => {
+          void stopCamera();
+          handleScanFromPayload(decodedText);
+        },
+        () => {
+          // Ignore per-scan errors (no QR found yet)
+        },
+      );
+      setCameraEnabled(true);
+    } catch (err) {
+      setCameraError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to start camera. Camera permissions may be required.',
+      );
+      setCameraEnabled(false);
+    }
+  };
+
+  const stopCamera = async (): Promise<void> => {
+    if (html5QrcodeRef.current) {
+      try {
+        await html5QrcodeRef.current.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      html5QrcodeRef.current.clear();
+      html5QrcodeRef.current = null;
+    }
+    setCameraEnabled(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (html5QrcodeRef.current) {
+        void html5QrcodeRef.current.stop().catch(() => {});
+        html5QrcodeRef.current.clear();
+      }
+    };
+  }, []);
+
   const activeMeta = result ? resultMeta[result.result] : null;
 
   return (
@@ -103,7 +173,7 @@ export function CheckinPage() {
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Door Check-in</h1>
         <p className="mt-0.5 text-sm text-gray-600">
-          Validate attendee tickets by signed QR payload or ticket code
+          Validate attendee tickets by scanning QR codes or entering ticket codes manually
         </p>
       </div>
 
@@ -148,6 +218,38 @@ export function CheckinPage() {
           </div>
         </div>
 
+        {/* Camera QR scanner */}
+        <div className="card space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="label">Camera QR Scanner</label>
+            <button
+              onClick={cameraEnabled ? stopCamera : startCamera}
+              disabled={!eventId || submitting}
+              className={`btn ${cameraEnabled ? 'btn-error' : 'btn-primary'} gap-2 whitespace-nowrap`}
+            >
+              {cameraEnabled ? <XCircle className="h-4 w-4" /> : <QrCode className="h-4 w-4" />}
+              {cameraEnabled ? 'Stop Camera' : 'Start Camera'}
+            </button>
+          </div>
+          {!eventId && (
+            <p className="text-xs text-gray-500">
+              Select an event first to enable camera scanning.
+            </p>
+          )}
+          {cameraError && (
+            <div className="rounded-md bg-red-50 p-3 border border-red-100">
+              <p className="text-sm text-red-700">{cameraError}</p>
+            </div>
+          )}
+          {cameraEnabled && (
+            <div
+              ref={cameraContainerRef}
+              id="qr-reader"
+              className="w-full max-w-md aspect-video mx-auto rounded-lg border border-gray-200 bg-black overflow-hidden"
+            />
+          )}
+        </div>
+
         {/* Manual code / QR payload form */}
         <form onSubmit={handleScan} className="space-y-3 pt-2">
           <label htmlFor="checkin-code" className="label">
@@ -172,10 +274,6 @@ export function CheckinPage() {
               {submitting ? 'Checking...' : 'Validate Ticket'}
             </button>
           </div>
-          <p className="text-xs text-gray-500">
-            Camera QR scanning will be added once a QR scanner package is installed (see TASKS.md
-            P3-01).
-          </p>
         </form>
 
         {error && <ErrorMessage message={error} />}
