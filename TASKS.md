@@ -286,10 +286,11 @@ Fix broken existing pages first, then build missing views from spec section 10.
   - Added `VerifyEmailPage.tsx`, `ForgotPasswordPage.tsx`, `ResetPasswordPage.tsx`, `OrdersPage.tsx`, `OrderStatusPage.tsx`, `ProfilePage.tsx`, `404` route.
   - Added refund request UI on paid orders: `POST /orders/:id/refund-requests` with modal for ticket selection and reason input.
   - All tasks complete.
-- [ ] **P3-05 · Build missing organizer & admin pages**
-  - Create / Edit Event wizard (`/organizer/events/new`, `/organizer/events/:id/edit`): details → ticket types → cover image → preview & submit/publish
-  - Organizer Event Management (`/organizer/events/:id`): live stats, attendee list + search + CSV download, refund requests approve/reject, staff management, cancel event
-  - Admin Panel (wired via existing unused `AdminRoute`): Overview stats, Users management, Organizer approvals, Event review queue, All orders/transactions, Audit log viewer
+- [~] **P3-05 · Build missing organizer & admin pages**
+  - Create / Edit Event wizard (`/organizer/events/new`) - DONE
+  - Edit Event (`/organizer/events/:id/edit`) - NOT STARTED
+  - Organizer Event Management (`/organizer/events/:id`): live stats, attendee list + search + CSV download, refund requests approve/reject, staff management, cancel event - NOT STARTED
+  - Admin Panel (wired via existing unused `AdminRoute`): Overview stats, Users management, Organizer approvals, Event review queue, All orders/transactions, Audit log viewer - NOT STARTED
 
 ---
 

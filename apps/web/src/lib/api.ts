@@ -132,6 +132,31 @@ export const eventsApi = {
     api.post(`/events/${encodeURIComponent(eventId)}/checkin`, payload),
   getCheckinStats: (eventId: string) =>
     api.get(`/events/${encodeURIComponent(eventId)}/checkin/stats`),
+  create: (payload: {
+    title: string;
+    description: string;
+    category: string;
+    venue: { name: string; address: string; city: string };
+    startsAt: string;
+    endsAt: string;
+    timezone?: string;
+    refundPolicy: { type: string; daysBeforeEvent?: number };
+  }) => api.post('/events', payload),
+  submit: (eventId: string, payload: { action: 'submit' | 'publish' }) =>
+    api.post(`/events/${encodeURIComponent(eventId)}/submit`, payload),
+  addTicketType: (
+    eventId: string,
+    payload: {
+      name: string;
+      description: string;
+      priceKobo: number;
+      capacity: number;
+      maxPerOrder: number;
+      saleStartsAt: string;
+      saleEndsAt: string;
+      isHidden: boolean;
+    },
+  ) => api.post(`/events/${encodeURIComponent(eventId)}/ticket-types`, payload),
 };
 
 export const ordersApi = {
