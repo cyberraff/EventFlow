@@ -125,6 +125,7 @@ export default function App() {
               </OrganizerRoute>
             }
           />
+          <Route path="/dashboard" element={<Navigate to="/organizer/dashboard" replace />} />
           <Route
             path="/organizer/events/:id"
             element={
