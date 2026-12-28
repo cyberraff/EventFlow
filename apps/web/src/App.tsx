@@ -13,6 +13,8 @@ import VerifyEmailPage from '@/pages/VerifyEmailPage';
 import ForgotPasswordPage from '@/pages/ForgotPasswordPage';
 import ResetPasswordPage from '@/pages/ResetPasswordPage';
 import OrganizerDashboard from '@/pages/OrganizerDashboard';
+import OrganizerCreateEvent from '@/pages/OrganizerCreateEvent';
+import OrganizerEventPage from '@/pages/OrganizerEventPage';
 import CheckinPage from '@/pages/CheckinPage';
 import TicketsPage from '@/pages/TicketsPage';
 import OrdersPage from '@/pages/OrdersPage';
@@ -120,6 +122,22 @@ export default function App() {
             element={
               <OrganizerRoute>
                 <OrganizerDashboard />
+              </OrganizerRoute>
+            }
+          />
+          <Route
+            path="/organizer/events/:id"
+            element={
+              <OrganizerRoute>
+                <OrganizerEventPage />
+              </OrganizerRoute>
+            }
+          />
+          <Route
+            path="/organizer/events/new"
+            element={
+              <OrganizerRoute>
+                <OrganizerCreateEvent />
               </OrganizerRoute>
             }
           />

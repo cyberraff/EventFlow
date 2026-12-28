@@ -127,11 +127,44 @@ export const eventsApi = {
     sortBy?: 'startsAt' | 'title';
   }) => api.get('/events', { params }),
   getBySlug: (slug: string) => api.get(`/events/${encodeURIComponent(slug)}`),
+  getById: (id: string) => api.get(`/events/${encodeURIComponent(id)}`),
+  update: (
+    id: string,
+    payload: {
+      title?: string;
+      description?: string;
+      category?: string;
+      venue?: { name: string; address: string; city: string };
+      startsAt?: string;
+      endsAt?: string;
+      timezone?: string;
+      refundPolicy?: { type: string; daysBeforeEvent?: number };
+    },
+  ) => api.patch(`/events/${encodeURIComponent(id)}`, payload),
+  cancel: (id: string) => api.post(`/events/${encodeURIComponent(id)}/cancel`),
+  addStaff: (
+    eventId: string,
+    payload: {
+      action: 'add' | 'remove';
+      userId?: string;
+      email?: string;
+    },
+  ) => api.post(`/events/${encodeURIComponent(eventId)}/staff`, payload),
   getStats: (eventId: string) => api.get(`/events/${encodeURIComponent(eventId)}/stats`),
   checkin: (eventId: string, payload: { qrPayload?: string; code?: string }) =>
     api.post(`/events/${encodeURIComponent(eventId)}/checkin`, payload),
   getCheckinStats: (eventId: string) =>
     api.get(`/events/${encodeURIComponent(eventId)}/checkin/stats`),
+  getCheckinAttendees: (
+    eventId: string,
+    params?: {
+      page?: number;
+      limit?: number;
+      search?: string;
+    },
+  ) => api.get(`/events/${encodeURIComponent(eventId)}/checkin/attendees`, { params }),
+  getEventRefundRequests: (eventId: string) =>
+    api.get(`/events/${encodeURIComponent(eventId)}/refund-requests`),
   create: (payload: {
     title: string;
     description: string;
@@ -173,6 +206,8 @@ export const ordersApi = {
     api.get(`/orders/${encodeURIComponent(orderId)}/payment-status`),
   requestRefund: (orderId: string, payload: { ticketIds: string[]; reason: string }) =>
     api.post(`/orders/${encodeURIComponent(orderId)}/refund-requests`, payload),
+  decideRefund: (refundId: string, payload: { decision: 'approve' | 'reject'; reason?: string }) =>
+    api.post(`/refund-requests/${encodeURIComponent(refundId)}/decision`, payload),
 };
 
 export const ticketsApi = {
