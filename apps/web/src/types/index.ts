@@ -6,6 +6,7 @@ export interface User {
   emailVerified?: boolean;
   organizerProfile?: OrganizerProfile;
   status?: string;
+  createdAt?: string;
 }
 
 export interface OrganizerProfile {

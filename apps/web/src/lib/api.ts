@@ -221,4 +221,39 @@ export const analyticsApi = {
   getEventStats: (eventId: string) => api.get(`/events/${encodeURIComponent(eventId)}/stats`),
 };
 
+export const adminApi = {
+  getUsers: (params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    role?: string;
+    status?: string;
+  }) => api.get('/admin/users', { params }),
+  updateUserStatus: (userId: string, status: 'active' | 'suspended') =>
+    api.patch(`/admin/users/${encodeURIComponent(userId)}/status`, { status }),
+  listPendingOrganizers: (params?: { page?: number; limit?: number }) =>
+    api.get('/admin/organizers/pending', { params }),
+  decideOrganizer: (
+    organizerId: string,
+    payload: {
+      decision: 'approve' | 'reject';
+      reviewNote?: string;
+      subaccountCode?: string;
+    },
+  ) => api.post(`/admin/organizers/${encodeURIComponent(organizerId)}/decision`, payload),
+  listEvents: (params?: { page?: number; limit?: number; status?: string }) =>
+    api.get('/admin/events', { params }),
+  decideEvent: (
+    eventId: string,
+    payload: {
+      decision: 'approve' | 'reject' | 'suspend';
+      reviewNote?: string;
+    },
+  ) => api.post(`/admin/events/${encodeURIComponent(eventId)}/decision`, payload),
+  listOrders: (params?: { page?: number; limit?: number; status?: string; eventId?: string }) =>
+    api.get('/admin/orders', { params }),
+  getAuditLogs: (params?: { page?: number; limit?: number; actorId?: string; action?: string }) =>
+    api.get('/admin/audit-logs', { params }),
+};
+
 export default api;
