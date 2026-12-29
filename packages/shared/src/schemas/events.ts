@@ -52,6 +52,31 @@ export const timezoneSchema = z
 // Create draft event (POST /events)
 // ---------------------------------------------------------------------------
 
+const isoDateTimeSchema = z
+  .string({ required_error: 'Datetime is required' })
+  .refine(
+    (val) => {
+      // Accept datetime-local format (without seconds) and ISO 8601
+      const trimmed = val.trim();
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}([+-]\d{2}:?\d{2}|Z)?$/.test(trimmed)) {
+        return true;
+      }
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) {
+        return true;
+      }
+      return false;
+    },
+    { message: 'Must be a valid ISO 8601 datetime' },
+  )
+  .transform((val) => {
+    const trimmed = val.trim();
+    // Convert datetime-local format (without seconds) to ISO 8601
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) {
+      return `${trimmed}:00`;
+    }
+    return trimmed;
+  });
+
 const createEventBaseSchema = z.object({
   title: titleSchema,
   description: descriptionSchema,
@@ -61,12 +86,8 @@ const createEventBaseSchema = z.object({
     address: z.string().min(1, 'Venue address is required'),
     city: citySchema,
   }),
-  startsAt: z
-    .string({ required_error: 'Start date/time is required' })
-    .datetime({ message: 'Start date must be a valid ISO 8601 datetime' }),
-  endsAt: z
-    .string({ required_error: 'End date/time is required' })
-    .datetime({ message: 'End date must be a valid ISO 8601 datetime' }),
+  startsAt: isoDateTimeSchema,
+  endsAt: isoDateTimeSchema,
   timezone: timezoneSchema.default(DEFAULT_TIMEZONE),
   refundPolicy: z.object({
     type: z.enum([
@@ -140,8 +161,8 @@ export const ticketTypeBaseSchema = z.object({
     .int('Capacity must be an integer')
     .positive('Capacity must be positive'),
   maxPerOrder: z.number().int().positive().default(10),
-  saleStartsAt: z.string().datetime({ message: 'Sale start must be a valid ISO 8601 datetime' }),
-  saleEndsAt: z.string().datetime({ message: 'Sale end must be a valid ISO 8601 datetime' }),
+  saleStartsAt: isoDateTimeSchema,
+  saleEndsAt: isoDateTimeSchema,
   isHidden: z.boolean().default(false),
 });
 
