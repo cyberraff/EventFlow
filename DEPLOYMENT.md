@@ -4,17 +4,17 @@ Deploy EventFlow — a full-stack event ticketing platform with Paystack payment
 
 ## 📋 Prerequisites
 
-| Requirement | Details |
-|-------------|---------|
-| Server | Linux VPS (Ubuntu 22.04+), 2GB+ RAM, 2 vCPUs, 50GB+ SSD |
-| Node.js | 18+ |
-| Database | MongoDB replica set (required for transactions) |
-| Cache/Queue | Redis |
-| Payments | Paystack account |
-| Email | Resend or Brevo account |
-| File storage | Cloudinary account |
-| Domain | Your domain with DNS pointing to server IP |
-| SSL | Let's Encrypt (via Certbot) |
+| Requirement  | Details                                                 |
+| ------------ | ------------------------------------------------------- |
+| Server       | Linux VPS (Ubuntu 22.04+), 2GB+ RAM, 2 vCPUs, 50GB+ SSD |
+| Node.js      | 18+                                                     |
+| Database     | MongoDB replica set (required for transactions)         |
+| Cache/Queue  | Redis                                                   |
+| Payments     | Paystack account                                        |
+| Email        | Resend or Brevo account                                 |
+| File storage | Cloudinary account                                      |
+| Domain       | Your domain with DNS pointing to server IP              |
+| SSL          | Let's Encrypt (via Certbot)                             |
 
 ---
 
@@ -95,12 +95,14 @@ MONGODB_URI=mongodb+srv://user:password@cluster0.xxx.mongodb.net/eventflow?repli
 REDIS_URL=redis://localhost:6379
 
 # ============================================
-# AUTH (JWT) — Generate strong secrets!
+# AUTH (JWT & QR) — Generate strong secrets!
 # ============================================
 JWT_ACCESS_SECRET=change-this-to-a-strong-random-string-min-32-chars
 JWT_REFRESH_SECRET=change-this-to-a-different-strong-random-string
-JWT_ACCESS_EXPIRY=15m
-JWT_REFRESH_EXPIRY=7d
+ACCESS_TOKEN_TTL_SECONDS=900
+REFRESH_TOKEN_TTL_SECONDS=604800
+QR_SIGNING_SECRET=change-this-to-another-strong-random-string
+ARGON2_SECRET=change-this-to-an-argon2-pepper-secret
 
 # ============================================
 # PAYSTACK
@@ -124,13 +126,13 @@ CLOUDINARY_API_KEY=your_api_key
 CLOUDINARY_API_SECRET=your_api_secret
 
 # ============================================
-# SECURITY
+# SOCKET.IO CORS
 # ============================================
-BCRYPT_SALT_ROUNDS=12
-SESSION_SECRET=another-random-string-for-sessions
+SOCKET_IO_CORS_ORIGIN=https://yourdomain.com
 ```
 
 Generate strong secrets:
+
 ```bash
 openssl rand -hex 32
 ```
@@ -229,8 +231,9 @@ npm run build -w apps/api
 # Install PM2 for process management
 sudo npm install -g pm2
 
-# Start API
-pm2 start npm --name "eventflow-api" -- run start -w apps/api
+# Start API + BullMQ worker
+pm2 start apps/api/dist/index.js --name "eventflow-api"
+pm2 start apps/api/dist/worker.js --name "eventflow-worker"
 pm2 save
 pm2 startup
 ```
@@ -284,9 +287,12 @@ server {
     }
 
     # Paystack webhook
-    location /webhooks/paystack {
+    location /api/v1/webhooks/paystack {
         proxy_pass http://localhost:4000;
         proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     # Health check
@@ -325,7 +331,7 @@ Your site is now live at `https://yourdomain.com`.
 
 1. Log in to [Paystack Dashboard](https://dashboard.paystack.com/)
 2. Go to **Settings → Webhooks**
-3. Add URL: `https://yourdomain.com/webhooks/paystack`
+3. Add URL: `https://yourdomain.com/api/v1/webhooks/paystack`
 4. Select events: `charge.success`, `charge.failed`, `refund.processed`, `refund.failed`
 5. Copy the **Webhook Secret** → add to `.env` as `PAYSTACK_WEBHOOK_SECRET`
 6. Switch from Test to Live mode when ready
@@ -347,6 +353,7 @@ Your site is now live at `https://yourdomain.com`.
    ```
 
 Emails sent by EventFlow:
+
 - Email verification
 - Password reset
 - Ticket delivery after purchase
@@ -378,11 +385,11 @@ npm run seed -w apps/api
 
 This creates:
 
-| Role | Email | Password |
-|------|-------|----------|
-| Admin | `admin@eventflow.local` | `AdminPassword123!` |
+| Role      | Email                   | Password                |
+| --------- | ----------------------- | ----------------------- |
+| Admin     | `admin@eventflow.local` | `AdminPassword123!`     |
 | Organizer | `organizer@example.com` | `OrganizerPassword123!` |
-| Attendee | `attendee@example.com` | `AttendeePassword123!` |
+| Attendee  | `attendee@example.com`  | `AttendeePassword123!`  |
 
 > ⚠️ **Change all default passwords after first login!**
 
@@ -393,8 +400,9 @@ This creates:
 ```bash
 cd /var/www/eventflow
 
-# Start API
-pm2 start npm --name "eventflow-api" -- run start -w apps/api
+# Start API + BullMQ worker
+pm2 start apps/api/dist/index.js --name "eventflow-api"
+pm2 start apps/api/dist/worker.js --name "eventflow-worker"
 pm2 save
 pm2 startup
 
@@ -456,17 +464,17 @@ sudo ufw enable
 
 ## 🔧 Essential Commands Reference
 
-| Task | Command |
-|------|---------|
-| View API logs (PM2) | `pm2 logs eventflow-api` |
-| Restart API after `.env` changes | `pm2 restart eventflow-api` |
-| Re-seed database | `npm run seed -w apps/api` |
+| Task                               | Command                          |
+| ---------------------------------- | -------------------------------- |
+| View API logs (PM2)                | `pm2 logs eventflow-api`         |
+| Restart API after `.env` changes   | `pm2 restart eventflow-api`      |
+| Re-seed database                   | `npm run seed -w apps/api`       |
 | Reset database (⚠️ drops all data) | `npm run seed:reset -w apps/api` |
-| Check Nginx status | `sudo systemctl status nginx` |
-| Renew SSL certificate | `sudo certbot renew` |
-| Check disk space | `df -h` |
-| Docker: restart all services | `docker-compose restart` |
-| Docker: view logs | `docker-compose logs -f api` |
+| Check Nginx status                 | `sudo systemctl status nginx`    |
+| Renew SSL certificate              | `sudo certbot renew`             |
+| Check disk space                   | `df -h`                          |
+| Docker: restart all services       | `docker-compose restart`         |
+| Docker: view logs                  | `docker-compose logs -f api`     |
 
 ---
 
@@ -483,14 +491,14 @@ sudo ufw enable
 
 ## 🆘 Troubleshooting
 
-| Issue | Solution |
-|-------|----------|
-| API won't start | Check `MONGODB_URI` — replica set required for transactions |
+| Issue                    | Solution                                                          |
+| ------------------------ | ----------------------------------------------------------------- |
+| API won't start          | Check `MONGODB_URI` — replica set required for transactions       |
 | White screen on frontend | Ensure Nginx is serving `dist/` and API is reachable on port 4000 |
-| Paystack webhook fails | Verify webhook URL is publicly accessible on HTTPS |
-| Emails not arriving | Check spam folder; verify Resend domain and API key |
-| Images not uploading | Verify Cloudinary credentials in `.env` |
-| SSL certificate error | Run `sudo certbot --nginx -d yourdomain.com` |
+| Paystack webhook fails   | Verify webhook URL is publicly accessible on HTTPS                |
+| Emails not arriving      | Check spam folder; verify Resend domain and API key               |
+| Images not uploading     | Verify Cloudinary credentials in `.env`                           |
+| SSL certificate error    | Run `sudo certbot --nginx -d yourdomain.com`                      |
 
 ---
 

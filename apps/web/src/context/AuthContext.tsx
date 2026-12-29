@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { authApi, setAccessToken, setOnAuthExpired } from '@/lib/api';
+import { authApi, performTokenRefresh, setAccessToken, setOnAuthExpired } from '@/lib/api';
 import type { User } from '@/types';
 
 interface AuthContextValue {
@@ -29,9 +29,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshSession = useCallback(async (): Promise<boolean> => {
     try {
-      const res = await authApi.refresh();
-      const token: string | undefined = res.data?.data?.accessToken;
-      const nextUser: User | undefined = res.data?.data?.user;
+      const result = await performTokenRefresh();
+      const token = result?.accessToken;
+      const nextUser = result?.user as User | undefined;
       if (token && nextUser) {
         setAccessToken(token);
         setUser(nextUser);

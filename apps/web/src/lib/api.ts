@@ -27,8 +27,14 @@ function shouldSkipRefresh(url?: string): boolean {
   return SKIP_REFRESH_PATHS.some((path) => url.includes(path));
 }
 
-// Single-flight refresh promise so concurrent 401s trigger only one /auth/refresh call
-let refreshPromise: Promise<string | null> | null = null;
+// Single-flight refresh promise shared by AuthContext mount and 401 interceptor
+// so concurrent calls (including React StrictMode double-mount) only rotate the cookie once.
+export interface RefreshResult {
+  accessToken: string;
+  user?: unknown;
+}
+
+let refreshPromise: Promise<RefreshResult | null> | null = null;
 
 export const api: AxiosInstance = axios.create({
   baseURL: '/api/v1',
@@ -38,7 +44,7 @@ export const api: AxiosInstance = axios.create({
   },
 });
 
-async function performTokenRefresh(): Promise<string | null> {
+export function performTokenRefresh(): Promise<RefreshResult | null> {
   if (!refreshPromise) {
     refreshPromise = axios
       .post('/api/v1/auth/refresh', {}, { withCredentials: true })
@@ -46,7 +52,7 @@ async function performTokenRefresh(): Promise<string | null> {
         const newToken: string | undefined = res.data?.data?.accessToken;
         if (newToken) {
           setAccessToken(newToken);
-          return newToken;
+          return { accessToken: newToken, user: res.data?.data?.user };
         }
         setAccessToken(null);
         return null;
@@ -81,10 +87,10 @@ api.interceptors.response.use(
       !shouldSkipRefresh(originalRequest.url)
     ) {
       originalRequest._retry = true;
-      const newToken = await performTokenRefresh();
+      const result = await performTokenRefresh();
 
-      if (newToken) {
-        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+      if (result?.accessToken) {
+        originalRequest.headers.Authorization = `Bearer ${result.accessToken}`;
         return api(originalRequest);
       }
 
@@ -126,8 +132,9 @@ export const eventsApi = {
     limit?: number;
     sortBy?: 'startsAt' | 'title';
   }) => api.get('/events', { params }),
+  listMine: (params?: { page?: number; limit?: number }) => api.get('/events/mine', { params }),
   getBySlug: (slug: string) => api.get(`/events/${encodeURIComponent(slug)}`),
-  getById: (id: string) => api.get(`/events/${encodeURIComponent(id)}`),
+  getById: (id: string) => api.get(`/events/manage/${encodeURIComponent(id)}`),
   update: (
     id: string,
     payload: {

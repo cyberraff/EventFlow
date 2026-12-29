@@ -38,7 +38,7 @@ async function bootstrap() {
 
     io = new IOServer(httpServer, {
       cors: {
-        origin: env.WEB_BASE_URL,
+        origin: env.SOCKET_IO_CORS_ORIGIN || env.WEB_BASE_URL,
         credentials: true,
       },
       pingTimeout: 60000,

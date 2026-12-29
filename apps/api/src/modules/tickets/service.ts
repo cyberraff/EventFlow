@@ -116,8 +116,8 @@ export async function issueTicketsForOrder(
     return existing;
   }
 
-  // Fetch the order
-  const order = await getOrderById(orderId);
+  // Fetch the order (use session so uncommitted status='paid' inside a transaction is visible)
+  const order = await getOrderById(orderId, session);
   if (!order) {
     throw new TicketError('order_not_found', 'Order not found', 404);
   }

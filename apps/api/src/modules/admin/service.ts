@@ -16,6 +16,7 @@ import { listAuditLogs } from './data';
 import { UserModel, type UserDocument } from '../auth/model';
 import { EventModel, type EventDocument } from '../events/model';
 import { OrderModel, type OrderDocument } from '../orders/model';
+import { sendOrganizerApprovalEmail } from '../notifications/service';
 import { logger } from '../../config/logger';
 
 // ---------------------------------------------------------------------------
@@ -159,7 +160,6 @@ export async function listPendingOrganizers(
 ): Promise<{ users: UserDocument[]; total: number }> {
   const skip = (page - 1) * limit;
   const filter: Record<string, unknown> = {
-    roles: 'organizer',
     'organizerProfile.status': 'pending',
   };
 
@@ -269,6 +269,18 @@ export async function decideOrganizer(
       { organizerId, actorId, decision: 'reject', reviewNote },
       'Organizer rejected by admin',
     );
+  }
+
+  try {
+    await sendOrganizerApprovalEmail({
+      to: organizer.email,
+      organizerId,
+      organizerName: organizer.name,
+      status: decision === 'approve' ? 'approved' : 'rejected',
+      reviewNote,
+    });
+  } catch (emailErr) {
+    logger.error({ err: emailErr, organizerId }, 'Failed to enqueue organizer decision email');
   }
 
   return organizer;

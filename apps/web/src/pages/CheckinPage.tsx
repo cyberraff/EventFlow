@@ -115,6 +115,7 @@ export function CheckinPage() {
     }
 
     setCameraError('');
+    setCameraEnabled(true);
     const qrScanner = new Html5Qrcode(cameraContainerRef.current.id);
     html5QrcodeRef.current = qrScanner;
 
@@ -133,8 +134,13 @@ export function CheckinPage() {
           // Ignore per-scan errors (no QR found yet)
         },
       );
-      setCameraEnabled(true);
     } catch (err) {
+      try {
+        qrScanner.clear();
+      } catch {
+        // Ignore clear errors if scanner never started
+      }
+      html5QrcodeRef.current = null;
       setCameraError(
         err instanceof Error
           ? err.message
@@ -223,6 +229,7 @@ export function CheckinPage() {
           <div className="flex items-center justify-between">
             <label className="label">Camera QR Scanner</label>
             <button
+              type="button"
               onClick={cameraEnabled ? stopCamera : startCamera}
               disabled={!eventId || submitting}
               className={`btn ${cameraEnabled ? 'btn-error' : 'btn-primary'} gap-2 whitespace-nowrap`}
@@ -241,13 +248,15 @@ export function CheckinPage() {
               <p className="text-sm text-red-700">{cameraError}</p>
             </div>
           )}
-          {cameraEnabled && (
-            <div
-              ref={cameraContainerRef}
-              id="qr-reader"
-              className="w-full max-w-md aspect-video mx-auto rounded-lg border border-gray-200 bg-black overflow-hidden"
-            />
-          )}
+          <div
+            ref={cameraContainerRef}
+            id="qr-reader"
+            className={
+              cameraEnabled
+                ? 'w-full max-w-md aspect-video mx-auto rounded-lg border border-gray-200 bg-black overflow-hidden'
+                : 'hidden'
+            }
+          />
         </div>
 
         {/* Manual code / QR payload form */}

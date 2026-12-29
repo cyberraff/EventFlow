@@ -5,7 +5,7 @@
  */
 
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import {
   handleRegister,
   handleVerifyEmail,
@@ -32,6 +32,7 @@ const router = Router();
 const authRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 20, // max 20 requests per window per IP
+  skip: () => process.env.NODE_ENV === 'test',
   message: {
     error: {
       code: 'too_many_requests',

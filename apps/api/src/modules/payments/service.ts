@@ -32,7 +32,8 @@ import { confirmOrderPayment } from '../orders/service';
 import { getOrderById, reserveTicketTypeInventory, getReservationExpiry } from '../orders/data';
 import { getEventById } from '../events/data';
 import { getUserById } from '../users/data';
-import { issueTicketsForOrder } from '../tickets/service';
+import { issueTicketsForOrder, signQrPayload } from '../tickets/service';
+import { sendOrderConfirmationEmail } from '../notifications/service';
 import { logger } from '../../config/logger';
 
 // ---------------------------------------------------------------------------
@@ -494,7 +495,7 @@ export async function handlePaystackWebhook(input: {
       await confirmOrderPayment(payment.orderId.toString(), reference, session);
 
       // Issue tickets for the order
-      await issueTicketsForOrder(payment.orderId.toString(), session);
+      const issuedTickets = await issueTicketsForOrder(payment.orderId.toString(), session);
 
       // Update payment record
       payment.status = 'success';
@@ -516,8 +517,27 @@ export async function handlePaystackWebhook(input: {
         'Order fulfilled via Paystack webhook',
       );
 
-      // TODO: Emit Socket.IO event to organizer room (event:{id}:organizer)
-      // TODO: Send order confirmation email (see notifications module)
+      // Enqueue order confirmation email (non-blocking — payment already committed)
+      try {
+        const event = await getEventById(order.eventId.toString());
+        const firstTicket = issuedTickets[0];
+        await sendOrderConfirmationEmail({
+          to: order.buyerEmail,
+          orderId: order._id.toString(),
+          orderNumber: order.orderNumber,
+          eventTitle: event?.title ?? 'EventFlow Event',
+          ticketCount: issuedTickets.length,
+          qrPayload: firstTicket
+            ? signQrPayload(firstTicket._id.toString(), firstTicket.code, order.eventId.toString())
+            : '',
+          ticketCodes: issuedTickets.map((t) => t.code),
+        });
+      } catch (emailErr) {
+        logger.error(
+          { err: emailErr, orderId: order._id },
+          'Failed to enqueue order confirmation email',
+        );
+      }
 
       return { eventType, reference, status: 'processed' };
     } catch (err) {

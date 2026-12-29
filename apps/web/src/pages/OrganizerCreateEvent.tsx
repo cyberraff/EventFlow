@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Image as ImageIcon, Plus, XCircle } from 'lucide-react';
 import { eventsApi } from '@/lib/api';
 import { ErrorMessage } from '@/components/Loader';
-import { formatNaira, getApiErrorMessage } from '@/lib/utils';
+import { formatNaira, getApiErrorMessage, toIsoDateTime } from '@/lib/utils';
 
 type TicketTypeForm = {
   name: string;
@@ -156,8 +156,8 @@ export function OrganizerCreateEvent() {
           address: eventData.venueAddress,
           city: eventData.venueCity,
         },
-        startsAt: eventData.startsAt,
-        endsAt: eventData.endsAt,
+        startsAt: toIsoDateTime(eventData.startsAt),
+        endsAt: toIsoDateTime(eventData.endsAt),
         timezone: eventData.timezone,
         refundPolicy: {
           type: eventData.refundPolicyType as 'none' | 'full_until' | 'organizer_discretion',
@@ -179,8 +179,8 @@ export function OrganizerCreateEvent() {
           priceKobo: parseInt(tt.priceKobo),
           capacity: parseInt(tt.capacity),
           maxPerOrder: parseInt(tt.maxPerOrder),
-          saleStartsAt: tt.saleStartsAt,
-          saleEndsAt: tt.saleEndsAt,
+          saleStartsAt: toIsoDateTime(tt.saleStartsAt),
+          saleEndsAt: toIsoDateTime(tt.saleEndsAt),
           isHidden: tt.isHidden,
         });
       }

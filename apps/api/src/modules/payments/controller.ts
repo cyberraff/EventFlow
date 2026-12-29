@@ -14,8 +14,10 @@ import { getEnv } from '../../config/env';
 import { getOrderAccess } from '../../utils/access';
 import { getEventById } from '../events/data';
 import { getUserById } from '../users/data';
-import { issueTicketsForOrder } from '../tickets/service';
+import { issueTicketsForOrder, signQrPayload } from '../tickets/service';
 import { confirmOrderPayment } from '../orders/service';
+import { sendOrderConfirmationEmail } from '../notifications/service';
+import { logger } from '../../config/logger';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 
 // ---------------------------------------------------------------------------
@@ -62,7 +64,24 @@ export async function handleInitializePayment(
     // Handle free orders: skip Paystack, confirm inventory + mark paid + issue tickets immediately
     if (order.totalKobo === 0) {
       await confirmOrderPayment(orderId, `FREE_${order.orderNumber}`);
-      await issueTicketsForOrder(orderId);
+      const issuedTickets = await issueTicketsForOrder(orderId);
+      try {
+        const freeEvent = await getEventById(order.eventId.toString());
+        const firstTicket = issuedTickets[0];
+        await sendOrderConfirmationEmail({
+          to: order.buyerEmail,
+          orderId,
+          orderNumber: order.orderNumber,
+          eventTitle: freeEvent?.title ?? 'EventFlow Event',
+          ticketCount: issuedTickets.length,
+          qrPayload: firstTicket
+            ? signQrPayload(firstTicket._id.toString(), firstTicket.code, order.eventId.toString())
+            : '',
+          ticketCodes: issuedTickets.map((t) => t.code),
+        });
+      } catch (emailErr) {
+        logger.error({ err: emailErr, orderId }, 'Failed to enqueue free order confirmation email');
+      }
       res.json({
         data: {
           authorizationUrl: null,

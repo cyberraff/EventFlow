@@ -66,6 +66,20 @@ const envSchema = z
         message: 'QR_SIGNING_SECRET is required in production',
       });
     }
+    if (data.EMAIL_PROVIDER === 'resend' && !data.RESEND_API_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['RESEND_API_KEY'],
+        message: 'RESEND_API_KEY is required when EMAIL_PROVIDER is resend',
+      });
+    }
+    if (data.NODE_ENV === 'production' && data.EMAIL_PROVIDER === 'brevo') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['EMAIL_PROVIDER'],
+        message: 'Brevo email provider is not implemented; use resend or mock',
+      });
+    }
   });
 
 type Env = z.infer<typeof envSchema>;

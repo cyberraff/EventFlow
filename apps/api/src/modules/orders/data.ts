@@ -25,8 +25,13 @@ export async function createOrder(
   return OrderModel.create(data);
 }
 
-export async function getOrderById(id: string): Promise<OrderDocument | null> {
-  return OrderModel.findById(id);
+export async function getOrderById(
+  id: string,
+  session?: ClientSession,
+): Promise<OrderDocument | null> {
+  const query = OrderModel.findById(id);
+  if (session) query.session(session);
+  return query;
 }
 
 export async function getOrderByOrderNumber(orderNumber: string): Promise<OrderDocument | null> {

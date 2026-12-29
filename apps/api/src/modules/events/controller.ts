@@ -12,6 +12,8 @@ import {
   publishEvent,
   cancelEventByOrganizer,
   listPublicEvents,
+  listOrganizerEvents,
+  getManagedEventDetail,
   searchPublicEvents,
   addTicketType,
   updateEventTicketType,
@@ -23,6 +25,73 @@ import {
 } from './service';
 import type { AuthenticatedRequest } from '../../middleware/auth';
 import { getUserById } from '../users/data';
+
+// ---------------------------------------------------------------------------
+// GET /events/mine — List all events owned by the authenticated organizer
+// ---------------------------------------------------------------------------
+
+export async function handleListMyEvents(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.authUser) {
+      res.status(401).json({
+        error: { code: 'unauthorized', message: 'Authentication required' },
+      });
+      return;
+    }
+
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const { events, total } = await listOrganizerEvents(req.authUser.userId, page, limit);
+
+    res.json({
+      data: events,
+      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// GET /events/manage/:id — Fetch a single event by ID for owner/admin
+// ---------------------------------------------------------------------------
+
+export async function handleGetManagedEvent(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.authUser) {
+      res.status(401).json({
+        error: { code: 'unauthorized', message: 'Authentication required' },
+      });
+      return;
+    }
+
+    const isAdmin = req.authUser.roles.includes('admin');
+    const detail = await getManagedEventDetail(req.params.id, req.authUser.userId, isAdmin);
+    if (!detail) {
+      res.status(404).json({
+        error: { code: 'event_not_found', message: 'Event not found' },
+      });
+      return;
+    }
+
+    res.json({
+      data: {
+        ...detail.event.toObject(),
+        ticketTypes: detail.ticketTypes,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // POST /events — Organizer create draft

@@ -4,6 +4,9 @@
  * Zero external DB dependency.
  */
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { loadEnv } from '../config/env';
@@ -28,9 +31,19 @@ export async function setupTestDB(): Promise<void> {
   process.env.EMAIL_PROVIDER = 'mock';
   process.env.SOCKET_IO_CORS_ORIGIN = 'http://localhost:5173';
 
-  // Use locally cached mongod binary to avoid network download
-  process.env.MONGOMS_SYSTEM_BINARY =
-    '/home/eloke/.cache/mongodb-binaries/mongod-x64-ubuntu2204-8.3.16';
+  // Honour an explicit MONGOMS_SYSTEM_BINARY if provided; otherwise reuse any
+  // cached mongod binary in ~/.cache/mongodb-binaries (avoids offline/Arch fallback mismatch).
+  if (!process.env.MONGOMS_SYSTEM_BINARY) {
+    const cacheDir = path.join(os.homedir(), '.cache', 'mongodb-binaries');
+    if (fs.existsSync(cacheDir)) {
+      const cached = fs
+        .readdirSync(cacheDir)
+        .find((name) => name.startsWith('mongod-') && !name.endsWith('.md5'));
+      if (cached) {
+        process.env.MONGOMS_SYSTEM_BINARY = path.join(cacheDir, cached);
+      }
+    }
+  }
 
   // Start in-memory MongoDB replica set (required for transactions)
   mongod = await MongoMemoryReplSet.create({

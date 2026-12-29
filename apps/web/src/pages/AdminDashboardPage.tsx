@@ -75,13 +75,13 @@ export function AdminDashboardPage() {
         />
         <StatCard
           title="Platform Fees"
-          value={-formatNaira(stats.platformFeeKobo)}
+          value={`-${formatNaira(stats.platformFeeKobo)}`}
           icon={<DollarSign className="h-7 w-7 text-gray-500" />}
           accent="bg-gray-50"
         />
         <StatCard
           title="Refunds"
-          value={-formatNaira(stats.totalRefundedKobo)}
+          value={`-${formatNaira(stats.totalRefundedKobo)}`}
           icon={<TicketCheck className="h-7 w-7 text-red-500" />}
           accent="bg-red-50"
         />

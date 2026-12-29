@@ -15,7 +15,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "jest",
-    "type-check": "tsc --noEmit",
+    "type-check": "npm run type-check -w packages/shared -w apps/api -w apps/web",
     "prepare": "husky",
     "commitlint": "commitlint --edit"
   },

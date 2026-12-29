@@ -81,6 +81,25 @@ export function calculateFees(items: OrderItem[]): FeeBreakdown {
 // Create order + reserve inventory (atomic)
 // ---------------------------------------------------------------------------
 
+function isTransientTransactionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const mongoErr = err as {
+    code?: number;
+    hasErrorLabel?: (label: string) => boolean;
+    errorLabels?: string[];
+  };
+  if (mongoErr.code === 112) return true; // WriteConflict
+  if (typeof mongoErr.hasErrorLabel === 'function') {
+    return mongoErr.hasErrorLabel('TransientTransactionError');
+  }
+  return Array.isArray(mongoErr.errorLabels)
+    ? mongoErr.errorLabels.includes('TransientTransactionError')
+    : false;
+}
+
+const MAX_TX_RETRIES = 8;
+
+// Create pending order with atomic inventory reservation + retry on WriteConflict
 export async function createPendingOrder(input: {
   userId: string;
   eventId: string;
@@ -163,87 +182,109 @@ export async function createPendingOrder(input: {
     });
   }
 
-  const session: ClientSession = await mongoose.startSession();
-  session.startTransaction();
+  let createdOrder: OrderDocument | null = null;
+  let lastError: unknown;
 
-  let transactionAborted = false;
+  for (let attempt = 1; attempt <= MAX_TX_RETRIES; attempt++) {
+    const session: ClientSession = await mongoose.startSession();
+    session.startTransaction();
 
-  try {
-    // Calculate fees from server-trusted ticket prices
-    const { subtotalKobo, platformFeeKobo, totalKobo } = calculateFees(orderItems);
+    let transactionAborted = false;
 
-    // Reserve inventory for each ticket type
-    // Multi-ticket-type orders use this transaction so either all succeed or none
-    for (const item of orderItems) {
-      const reserved = await reserveTicketTypeInventory(
-        item.ticketTypeId.toString(),
-        item.quantity,
+    try {
+      // Calculate fees from server-trusted ticket prices
+      const { subtotalKobo, platformFeeKobo, totalKobo } = calculateFees(orderItems);
+
+      // Reserve inventory for each ticket type
+      // Multi-ticket-type orders use this transaction so either all succeed or none
+      for (const item of orderItems) {
+        const reserved = await reserveTicketTypeInventory(
+          item.ticketTypeId.toString(),
+          item.quantity,
+          session,
+        );
+        if (!reserved) {
+          if (!transactionAborted) {
+            try {
+              await session.abortTransaction();
+            } catch {
+              // Transaction may have already been aborted by MongoDB
+            }
+            transactionAborted = true;
+          }
+          throw new OrderError('insufficient_inventory', `Not enough stock for ${item.name}`, 409);
+        }
+      }
+
+      // Create pending order
+      const orderNumber = generateOrderNumber();
+      const reservationExpiresAt = getReservationExpiry();
+
+      createdOrder = await createOrder(
+        {
+          orderNumber,
+          userId: new mongoose.Types.ObjectId(userId),
+          eventId: new mongoose.Types.ObjectId(eventId),
+          items: orderItems,
+          subtotalKobo,
+          platformFeeKobo,
+          totalKobo,
+          status: 'pending',
+          reservationExpiresAt,
+          buyerEmail: buyerEmail.toLowerCase(),
+        },
         session,
       );
-      if (!reserved) {
-        if (!transactionAborted) {
-          try {
-            await session.abortTransaction();
-          } catch {
-            // Transaction may have already been aborted by MongoDB
-          }
-          transactionAborted = true;
-        }
-        throw new OrderError('insufficient_inventory', `Not enough stock for ${item.name}`, 409);
+
+      await session.commitTransaction();
+
+      logger.info(
+        {
+          orderId: createdOrder._id,
+          orderNumber,
+          userId,
+          eventId,
+          totalKobo,
+          reservationExpiresAt,
+        },
+        'Order created with inventory reserved',
+      );
+      break;
+    } catch (err) {
+      lastError = err;
+      try {
+        await session.abortTransaction();
+      } catch {
+        // Transaction may have already been aborted inside the reservation loop
       }
+      if (err instanceof OrderError) throw err;
+      if (isTransientTransactionError(err) && attempt < MAX_TX_RETRIES) {
+        const backoffMs = 10 * attempt + Math.floor(Math.random() * 25);
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
+        continue;
+      }
+      logger.error({ err, attempt }, 'Failed to create pending order');
+      throw new OrderError('order_creation_failed', 'Failed to create order', 500);
+    } finally {
+      session.endSession();
     }
-
-    // Create pending order
-    const orderNumber = generateOrderNumber();
-    const reservationExpiresAt = getReservationExpiry();
-
-    const order = await createOrder(
-      {
-        orderNumber,
-        userId: new mongoose.Types.ObjectId(userId),
-        eventId: new mongoose.Types.ObjectId(eventId),
-        items: orderItems,
-        subtotalKobo,
-        platformFeeKobo,
-        totalKobo,
-        status: 'pending',
-        reservationExpiresAt,
-        buyerEmail: buyerEmail.toLowerCase(),
-      },
-      session,
-    );
-
-    await session.commitTransaction();
-
-    logger.info(
-      {
-        orderId: order._id,
-        orderNumber,
-        userId,
-        eventId,
-        totalKobo,
-        reservationExpiresAt,
-      },
-      'Order created with inventory reserved',
-    );
-
-    // Schedule expiry job (10 min delay) to release reservation if unpaid
-    const delayMs = RESERVATION_WINDOW_MINUTES * 60 * 1000;
-    await scheduleOrderExpiry(order._id.toString(), delayMs);
-
-    return order;
-  } catch (err) {
-    try {
-      await session.abortTransaction();
-    } catch {
-      // Transaction may have already been aborted inside the reservation loop
-    }
-    if (err instanceof OrderError) throw err;
-    logger.error({ err }, 'Failed to create pending order');
-    throw new OrderError('order_creation_failed', 'Failed to create order', 500);
-  } finally {
-    session.endSession();
   }
+
+  if (!createdOrder) {
+    logger.error({ err: lastError }, 'Failed to create pending order after retries');
+    throw new OrderError('order_creation_failed', 'Failed to create order', 500);
+  }
+
+  // Schedule expiry job (10 min delay) to release reservation if unpaid.
+  // Non-blocking: periodic expiry sweep handles missed jobs if Redis is down.
+  const delayMs = RESERVATION_WINDOW_MINUTES * 60 * 1000;
+  try {
+    await scheduleOrderExpiry(createdOrder._id.toString(), delayMs);
+  } catch (err) {
+    logger.error({ err, orderId: createdOrder._id }, 'Failed to schedule order expiry job');
+  }
+
+  return createdOrder;
 }
 
 // ---------------------------------------------------------------------------

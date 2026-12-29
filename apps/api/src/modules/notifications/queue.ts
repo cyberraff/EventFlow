@@ -27,6 +27,10 @@ let emailsQueue: Queue | null = null;
 let refundsQueue: Queue | null = null;
 let expiryQueue: Queue | null = null;
 
+function isTestEnv(): boolean {
+  return process.env.NODE_ENV === 'test';
+}
+
 export function getEmailsQueue(): Queue {
   if (!emailsQueue) {
     emailsQueue = new Queue(QUEUE_NAMES.EMAILS, {
@@ -81,6 +85,7 @@ export function getExpiryQueue(): Queue {
  * Jobs are processed by the emails worker in the worker process.
  */
 export async function enqueueEmail(data: EmailJobData): Promise<void> {
+  if (isTestEnv()) return;
   const queue = getEmailsQueue();
   await queue.add(data.type, data, {
     jobId: `email-${data.type}-${data.to}-${Date.now()}`.replace(/[^a-zA-Z0-9_-]/g, '-'),
@@ -93,6 +98,7 @@ export async function enqueueEmail(data: EmailJobData): Promise<void> {
  * Delay is 10 minutes (RESERVATION_WINDOW_MINUTES).
  */
 export async function enqueueOrderExpiry(orderId: string, delayMs: number): Promise<void> {
+  if (isTestEnv()) return;
   const queue = getExpiryQueue();
   await queue.add(
     'expire_order',
@@ -116,6 +122,7 @@ export async function enqueueRefund(data: {
   amountKobo: number;
   ticketIds: string[];
 }): Promise<void> {
+  if (isTestEnv()) return;
   const queue = getRefundsQueue();
   await queue.add('process_refund', data, {
     jobId: `refund-${data.refundId}`.replace(/[^a-zA-Z0-9_-]/g, '-'),

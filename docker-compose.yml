@@ -15,11 +15,15 @@ services:
     volumes:
       - mongodb_data:/data/db
     healthcheck:
-      test: test $$(mongosh --eval "db.runCommand({ping:1}).ok" --quiet) -eq 1
+      test:
+        [
+          'CMD-SHELL',
+          'mongosh --quiet --eval "try { rs.status().ok } catch (e) { rs.initiate({_id:''rs0'',members:[{_id:0,host:''mongodb:27017''}]}).ok }" | grep -q 1',
+        ]
       interval: 10s
       timeout: 10s
-      retries: 5
-      start_period: 40s
+      retries: 10
+      start_period: 20s
 
   # -------------------------------------------------------
   # Redis - BullMQ queues + cache
@@ -44,8 +48,8 @@ services:
   # -------------------------------------------------------
   api:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/api/Dockerfile
     container_name: eventflow-api
     restart: unless-stopped
     depends_on:
@@ -58,12 +62,13 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=4000
-      - API_BASE_URL=http://localhost:4000
-      - WEB_BASE_URL=http://localhost:5173
+      - API_BASE_URL=${API_BASE_URL:-http://localhost:4000}
+      - WEB_BASE_URL=${WEB_BASE_URL:-http://localhost:5173}
       - MONGODB_URI=mongodb://mongodb:27017/eventflow?replicaSet=rs0
       - REDIS_URL=redis://redis:6379
       - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET}
       - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
+      - QR_SIGNING_SECRET=${QR_SIGNING_SECRET}
       - ACCESS_TOKEN_TTL_SECONDS=900
       - REFRESH_TOKEN_TTL_SECONDS=604800
       - ARGON2_SECRET=${ARGON2_SECRET}
@@ -72,15 +77,13 @@ services:
       - PAYSTACK_WEBHOOK_SECRET=${PAYSTACK_WEBHOOK_SECRET}
       - PLATFORM_FEE_PERCENT=5
       - PLATFORM_FEE_FLAT_KOBO=100
-      - EMAIL_PROVIDER=${EMAIL_PROVIDER}
-      - RESEND_API_KEY=${RESEND_API_KEY}
-      - EMAIL_FROM=${EMAIL_FROM}
-      - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME}
-      - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY}
-      - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET}
-      - SOCKET_IO_CORS_ORIGIN=${WEB_BASE_URL}
-    environment:
-      - NODE_ENV=production
+      - EMAIL_PROVIDER=${EMAIL_PROVIDER:-mock}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - EMAIL_FROM=${EMAIL_FROM:-noreply@eventflow.local}
+      - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME:-}
+      - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY:-}
+      - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-}
+      - SOCKET_IO_CORS_ORIGIN=${SOCKET_IO_CORS_ORIGIN:-http://localhost:5173}
     healthcheck:
       test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://localhost:4000/health']
       interval: 30s
@@ -93,8 +96,8 @@ services:
   # -------------------------------------------------------
   worker:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/api/Dockerfile
     container_name: eventflow-worker
     restart: unless-stopped
     depends_on:
@@ -106,20 +109,23 @@ services:
         condition: service_healthy
     environment:
       - NODE_ENV=production
+      - API_BASE_URL=${API_BASE_URL:-http://localhost:4000}
+      - WEB_BASE_URL=${WEB_BASE_URL:-http://localhost:5173}
       - MONGODB_URI=mongodb://mongodb:27017/eventflow?replicaSet=rs0
       - REDIS_URL=redis://redis:6379
       - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET}
       - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
+      - QR_SIGNING_SECRET=${QR_SIGNING_SECRET}
       - ARGON2_SECRET=${ARGON2_SECRET}
       - PAYSTACK_SECRET_KEY=${PAYSTACK_SECRET_KEY}
       - PAYSTACK_PUBLIC_KEY=${PAYSTACK_PUBLIC_KEY}
       - PAYSTACK_WEBHOOK_SECRET=${PAYSTACK_WEBHOOK_SECRET}
       - PLATFORM_FEE_PERCENT=5
       - PLATFORM_FEE_FLAT_KOBO=100
-      - EMAIL_PROVIDER=${EMAIL_PROVIDER}
-      - RESEND_API_KEY=${RESEND_API_KEY}
-      - EMAIL_FROM=${EMAIL_FROM}
-    command: ['node', 'dist/worker.js']
+      - EMAIL_PROVIDER=${EMAIL_PROVIDER:-mock}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - EMAIL_FROM=${EMAIL_FROM:-noreply@eventflow.local}
+    command: ['node', 'apps/api/dist/worker.js']
 
 # -------------------------------------------------------
 # Volumes

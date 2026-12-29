@@ -183,8 +183,12 @@ export async function refreshTokens(input: {
       { familyId: matchedToken.familyId },
       { $set: { revokedAt: new Date() } },
     );
+    const rawUserId =
+      typeof matchedToken.userId === 'object' && matchedToken.userId && '_id' in matchedToken.userId
+        ? matchedToken.userId._id.toString()
+        : String(matchedToken.userId);
     logger.warn(
-      { userId: matchedToken.userId, familyId: matchedToken.familyId },
+      { userId: rawUserId, familyId: matchedToken.familyId },
       'Refresh token reuse detected — revoking entire token family',
     );
     throw new AuthError('token_family_revoked', 'Token family revoked due to reuse detection', 401);

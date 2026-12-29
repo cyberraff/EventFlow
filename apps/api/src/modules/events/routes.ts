@@ -7,6 +7,8 @@ import { Router } from 'express';
 import {
   handleCreateEvent,
   handleListEvents,
+  handleListMyEvents,
+  handleGetManagedEvent,
   handleGetEvent,
   handleUpdateEvent,
   handleSubmitEvent,
@@ -53,6 +55,15 @@ const router = Router();
 
 // --- Public routes ---
 router.get('/', validate(eventListQuerySchema, 'query'), handleListEvents);
+
+// Organizer event listing & management (must be defined BEFORE /:slug)
+router.get('/mine', authenticate, authorizeRoles('organizer', 'admin'), handleListMyEvents);
+router.get(
+  '/manage/:id',
+  authenticate,
+  authorizeRoles('organizer', 'admin'),
+  handleGetManagedEvent,
+);
 
 router.get('/:slug', handleGetEvent);
 

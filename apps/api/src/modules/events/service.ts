@@ -22,6 +22,8 @@ import {
 import type { EventDocument, TicketTypeDocument } from './model';
 import { cancelEventFanOut } from '../refunds/service';
 import { enqueueRefund } from '../notifications/queue';
+import { sendEventCancellationEmail } from '../notifications/service';
+import { getOrderById } from '../orders/data';
 import { getUserByEmail } from '../users/data';
 import { logger } from '../../config/logger';
 
@@ -215,8 +217,9 @@ export async function cancelEventByOrganizer(
   try {
     const { refundIds } = await cancelEventFanOut(eventId, organizerId);
 
-    // Enqueue refund jobs for each refund
+    // Enqueue refund jobs and cancellation emails for each refund
     const { getRefundById } = await import('../refunds/data');
+    const notifiedEmails = new Set<string>();
     for (const refundId of refundIds) {
       const refund = await getRefundById(refundId);
       if (refund) {
@@ -226,6 +229,23 @@ export async function cancelEventByOrganizer(
           amountKobo: refund.amountKobo,
           ticketIds: refund.ticketIds.map((id) => id.toString()),
         });
+        const order = await getOrderById(refund.orderId.toString());
+        if (order?.buyerEmail && !notifiedEmails.has(order.buyerEmail)) {
+          notifiedEmails.add(order.buyerEmail);
+          try {
+            await sendEventCancellationEmail({
+              to: order.buyerEmail,
+              eventId,
+              eventSlug: cancelledEvent.slug,
+              cancelledBy: organizerId,
+            });
+          } catch (emailErr) {
+            logger.error(
+              { err: emailErr, eventId, to: order.buyerEmail },
+              'Failed to enqueue event cancellation email',
+            );
+          }
+        }
       }
     }
     logger.info(
@@ -325,6 +345,31 @@ export async function listPublicEvents(
     startsAt: { $gt: now },
   };
   return listEvents(publicFilter, page, limit, sortBy);
+}
+
+export async function listOrganizerEvents(
+  organizerId: string,
+  page = 1,
+  limit = 50,
+): Promise<{ events: EventDocument[]; total: number }> {
+  return listEvents({ organizerId: new Types.ObjectId(organizerId) }, page, limit, 'startsAt');
+}
+
+export async function getManagedEventDetail(
+  eventId: string,
+  userId: string,
+  isAdmin: boolean,
+): Promise<{ event: EventDocument; ticketTypes: TicketTypeDocument[] } | null> {
+  if (!Types.ObjectId.isValid(eventId)) {
+    throw new EventError('invalid_event_id', 'Invalid event ID', 400);
+  }
+  const event = await getEventById(eventId);
+  if (!event) return null;
+  if (!isAdmin && event.organizerId.toString() !== userId) {
+    throw new EventError('forbidden', 'You do not own this event', 403);
+  }
+  const ticketTypes = await listTicketTypesByEvent(event._id.toString());
+  return { event, ticketTypes };
 }
 
 export async function searchPublicEvents(

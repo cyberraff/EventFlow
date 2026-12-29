@@ -1,14 +1,25 @@
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Calendar as CalendarIcon,
   DollarSign,
+  Plus,
   Ticket as TicketIcon,
   TicketCheck,
 } from 'lucide-react';
-import { analyticsApi } from '@/lib/api';
+import { analyticsApi, eventsApi } from '@/lib/api';
 import { ErrorMessage, Loader } from '@/components/Loader';
 import { formatNaira, getApiErrorMessage } from '@/lib/utils';
-import type { OrganizerStats } from '@/types';
+import type { Event, OrganizerStats } from '@/types';
+
+const eventStatusBadge: Record<string, string> = {
+  draft: 'bg-gray-100 text-gray-700',
+  pending_review: 'bg-amber-100 text-amber-800',
+  published: 'bg-emerald-100 text-emerald-800',
+  cancelled: 'bg-red-100 text-red-700',
+  rejected: 'bg-red-100 text-red-700',
+  suspended: 'bg-orange-100 text-orange-800',
+};
 
 export function OrganizerDashboard() {
   const {
@@ -23,6 +34,14 @@ export function OrganizerDashboard() {
     },
   });
 
+  const { data: myEvents = [], isLoading: eventsLoading } = useQuery<Event[]>({
+    queryKey: ['organizer-events'],
+    queryFn: async () => {
+      const res = await eventsApi.listMine({ page: 1, limit: 50 });
+      return Array.isArray(res.data?.data) ? res.data.data : [];
+    },
+  });
+
   if (isLoading) return <Loader />;
   if (error || !stats) {
     return (
@@ -34,11 +53,17 @@ export function OrganizerDashboard() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Organizer Dashboard</h1>
-        <p className="mt-0.5 text-sm text-gray-600">
-          Track ticket sales, platform fees, refunds, and net earnings across your events
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Organizer Dashboard</h1>
+          <p className="mt-0.5 text-sm text-gray-600">
+            Track ticket sales, platform fees, refunds, and net earnings across your events
+          </p>
+        </div>
+        <Link to="/organizer/events/new" className="btn btn-primary gap-2 self-start sm:self-auto">
+          <Plus className="h-4 w-4" />
+          Create Event
+        </Link>
       </div>
 
       {/* Primary KPIs */}
@@ -86,6 +111,74 @@ export function OrganizerDashboard() {
           <p className="mt-1 text-xl font-bold text-gray-900">-{formatNaira(stats.refundedKobo)}</p>
         </div>
       </div>
+
+      {/* My Events */}
+      <section className="card">
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <h2 className="text-lg font-bold text-gray-900">My Events</h2>
+          <Link
+            to="/organizer/events/new"
+            className="text-sm font-medium text-indigo-600 hover:text-indigo-700"
+          >
+            + New event
+          </Link>
+        </div>
+        {eventsLoading ? (
+          <p className="py-6 text-center text-sm text-gray-500">Loading your events...</p>
+        ) : myEvents.length === 0 ? (
+          <div className="rounded-lg bg-gray-50 py-10 text-center">
+            <p className="text-sm text-gray-600">You have not created any events yet.</p>
+            <Link to="/organizer/events/new" className="btn btn-primary mt-4 gap-2">
+              <Plus className="h-4 w-4" />
+              Create your first event
+            </Link>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b text-xs uppercase text-gray-500">
+                  <th className="px-4 py-3 font-medium">Event</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Starts</th>
+                  <th className="px-4 py-3 text-right font-medium">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {myEvents.map((ev) => (
+                  <tr key={ev._id} className="hover:bg-gray-50">
+                    <td className="px-4 py-3 font-medium text-gray-900">{ev.title}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
+                          eventStatusBadge[ev.status] ?? 'bg-gray-100 text-gray-700'
+                        }`}
+                      >
+                        {ev.status.replace('_', ' ')}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-gray-600">
+                      {new Date(ev.startsAt).toLocaleDateString('en-NG', {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Link
+                        to={`/organizer/events/${ev._id}`}
+                        className="font-medium text-indigo-600 hover:text-indigo-700"
+                      >
+                        Manage
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* Sales over time */}
       <section className="card">

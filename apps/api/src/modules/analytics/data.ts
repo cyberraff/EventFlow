@@ -17,6 +17,15 @@ import { Types } from 'mongoose';
 
 const PAID_STATUSES = ['paid', 'partially_refunded', 'refunded'] as const;
 
+const EMPTY_ORDER_STATS = {
+  _id: null,
+  totalOrders: 0,
+  totalOrdersPaid: 0,
+  subtotalKobo: 0,
+  platformFeeKobo: 0,
+  totalKobo: 0,
+};
+
 export async function getOrderStatsByEvent(eventId: string): Promise<{
   totalOrders: number;
   totalOrdersPaid: number;
@@ -27,7 +36,7 @@ export async function getOrderStatsByEvent(eventId: string): Promise<{
 }> {
   const eventIdObj = new Types.ObjectId(eventId);
 
-  const [orderStats] = (await OrderModel.aggregate([
+  const [orderStats = EMPTY_ORDER_STATS] = await OrderModel.aggregate([
     { $match: { eventId: eventIdObj, status: { $in: PAID_STATUSES } } },
     {
       $group: {
@@ -41,16 +50,7 @@ export async function getOrderStatsByEvent(eventId: string): Promise<{
         totalKobo: { $sum: '$totalKobo' },
       },
     },
-  ])) ?? [
-    {
-      _id: null,
-      totalOrders: 0,
-      totalOrdersPaid: 0,
-      subtotalKobo: 0,
-      platformFeeKobo: 0,
-      totalKobo: 0,
-    },
-  ];
+  ]);
 
   const refundResult = await RefundModel.aggregate([
     { $match: { eventId: eventIdObj, status: 'completed' } },
@@ -96,7 +96,7 @@ export async function getOrderStatsByOrganizer(organizerId: string): Promise<{
   const eventIds = events.map((e) => e._id);
 
   // Order stats aggregation — only paid/partially_refunded/refunded orders count for revenue
-  const [orderStats] = (await OrderModel.aggregate([
+  const [orderStats = EMPTY_ORDER_STATS] = await OrderModel.aggregate([
     { $match: { eventId: { $in: eventIds }, status: { $in: PAID_STATUSES } } },
     {
       $group: {
@@ -110,16 +110,7 @@ export async function getOrderStatsByOrganizer(organizerId: string): Promise<{
         totalKobo: { $sum: '$totalKobo' },
       },
     },
-  ])) ?? [
-    {
-      _id: null,
-      totalOrders: 0,
-      totalOrdersPaid: 0,
-      subtotalKobo: 0,
-      platformFeeKobo: 0,
-      totalKobo: 0,
-    },
-  ];
+  ]);
 
   // Refunded kobo from completed refunds
   const refundResult = await RefundModel.aggregate([
@@ -248,13 +239,12 @@ export async function getPlatformStats(): Promise<{
   ]);
 
   const pendingOrganizerApplications = await UserModel.countDocuments({
-    roles: 'organizer',
     'organizerProfile.status': 'pending',
   });
   const pendingEventReviews = await EventModel.countDocuments({ status: 'pending_review' });
 
   // Order stats aggregation — only paid/partially_refunded/refunded orders count for revenue
-  const [orderStats] = (await OrderModel.aggregate([
+  const [orderStats = EMPTY_ORDER_STATS] = await OrderModel.aggregate([
     { $match: { status: { $in: PAID_STATUSES } } },
     {
       $group: {
@@ -268,16 +258,7 @@ export async function getPlatformStats(): Promise<{
         totalKobo: { $sum: '$totalKobo' },
       },
     },
-  ])) ?? [
-    {
-      _id: null,
-      totalOrders: 0,
-      totalOrdersPaid: 0,
-      subtotalKobo: 0,
-      platformFeeKobo: 0,
-      totalKobo: 0,
-    },
-  ];
+  ]);
 
   // Completed refunds from Refund collection
   const refundResult = await RefundModel.aggregate([

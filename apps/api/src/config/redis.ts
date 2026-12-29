@@ -26,6 +26,21 @@ export function getRedis(): IORedis {
   return redisClient;
 }
 
+/**
+ * Create a dedicated Redis connection for BullMQ Workers.
+ * BullMQ requires maxRetriesPerRequest: null and dedicated connections for blocking ops.
+ */
+export function createBullMQConnection(): IORedis {
+  const { REDIS_URL } = getEnv();
+  const conn = new IORedis(REDIS_URL, {
+    maxRetriesPerRequest: null,
+  });
+  conn.on('error', (err) => {
+    logger.error({ err }, '❌ BullMQ Redis connection error');
+  });
+  return conn;
+}
+
 export async function connectRedis(): Promise<void> {
   const client = getRedis();
   if (redisClient?.status === 'ready') return;

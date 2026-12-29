@@ -6,6 +6,7 @@ import {
   LogOut,
   Menu,
   QrCode,
+  Shield,
   ShoppingBag,
   Ticket,
   User as UserIcon,
@@ -34,6 +35,7 @@ export function Navbar() {
   const navigate = useNavigate();
 
   const isOrganizerOrAdmin = hasRole('organizer', 'admin');
+  const isAdmin = hasRole('admin');
 
   const handleLogout = async () => {
     setMobileOpen(false);
@@ -76,6 +78,12 @@ export function Navbar() {
                 <NavLink to="/organizer/dashboard" className={navLinkClass}>
                   <LayoutDashboard className="h-4 w-4" />
                   Dashboard
+                </NavLink>
+              )}
+              {isAdmin && (
+                <NavLink to="/admin" className={navLinkClass}>
+                  <Shield className="h-4 w-4" />
+                  Admin
                 </NavLink>
               )}
               <NavLink to="/checkin" className={navLinkClass}>
@@ -167,6 +175,12 @@ export function Navbar() {
                   >
                     <LayoutDashboard className="h-4 w-4" />
                     Dashboard
+                  </NavLink>
+                )}
+                {isAdmin && (
+                  <NavLink to="/admin" className={mobileNavLinkClass} onClick={closeMenu}>
+                    <Shield className="h-4 w-4" />
+                    Admin
                   </NavLink>
                 )}
                 <NavLink to="/checkin" className={mobileNavLinkClass} onClick={closeMenu}>

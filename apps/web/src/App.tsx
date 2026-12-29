@@ -20,6 +20,9 @@ import TicketsPage from '@/pages/TicketsPage';
 import OrdersPage from '@/pages/OrdersPage';
 import OrderStatusPage from '@/pages/OrderStatusPage';
 import ProfilePage from '@/pages/ProfilePage';
+import AdminDashboardPage from '@/pages/AdminDashboardPage';
+import AdminUsersPage from '@/pages/AdminUsersPage';
+import AdminOrganizersPage from '@/pages/AdminOrganizersPage';
 
 export function AuthenticatedRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -148,6 +151,32 @@ export default function App() {
               <AuthenticatedRoute>
                 <CheckinPage />
               </AuthenticatedRoute>
+            }
+          />
+
+          {/* Admin */}
+          <Route
+            path="/admin"
+            element={
+              <AdminRoute>
+                <AdminDashboardPage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/users"
+            element={
+              <AdminRoute>
+                <AdminUsersPage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/organizers"
+            element={
+              <AdminRoute>
+                <AdminOrganizersPage />
+              </AdminRoute>
             }
           />
 

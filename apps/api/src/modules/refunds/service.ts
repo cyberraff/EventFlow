@@ -23,6 +23,7 @@ import {
 import { getOrderById } from '../orders/data';
 import { cancelTicketsByIds, getTicketByOrderId } from '../tickets/data';
 import { getEventById } from '../events/data';
+import { sendRefundUpdateEmail } from '../notifications/service';
 import { getEnv } from '../../config/env';
 import { logger } from '../../config/logger';
 import { Types } from 'mongoose';
@@ -416,6 +417,17 @@ export async function processRefund(refundId: string): Promise<RefundDocument> {
       },
       'Refund processed by worker',
     );
+
+    try {
+      await sendRefundUpdateEmail({
+        to: order.buyerEmail,
+        refundId,
+        refundStatus: refund.status,
+        refundAmountKobo: refund.amountKobo,
+      });
+    } catch (emailErr) {
+      logger.error({ err: emailErr, refundId }, 'Failed to enqueue refund update email');
+    }
 
     return refund;
   } catch (err) {

@@ -3,11 +3,13 @@
  * Middleware order: CORS → Helmet → body parsing (raw body for webhooks) → logging → routes → error handler.
  */
 
+import path from 'path';
 import express, { Application } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { getEnv } from './config/env';
+import { getRedis } from './config/redis';
 import { logger } from './config/logger';
 import { authRoutes } from './modules/auth';
 import { usersRoutes } from './modules/users';
@@ -29,6 +31,9 @@ import { nosqlInjectionGuard } from './middleware/nosql-guard';
 export function createApp(): Application {
   const app = express();
   const { WEB_BASE_URL } = getEnv();
+
+  // Trust first proxy (Nginx / load balancer) so req.ip and rate limiting see client IPs
+  app.set('trust proxy', 1);
 
   // --- Request ID middleware (must be first) ---
   app.use(requestIdMiddleware);
@@ -81,25 +86,16 @@ export function createApp(): Application {
   // --- Readiness check (MongoDB + Redis) ---
   app.get('/ready', async (_req, res) => {
     const mongoose = await import('mongoose').then((m) => m.default);
-    const ioredis = await import('ioredis');
 
-    let mongoOk = false;
+    const mongoOk = mongoose.connection.readyState === 1;
     let redisOk = false;
 
     try {
-      mongoOk = mongoose.connection.readyState === 1;
-    } catch {
-      mongoOk = false;
-    }
-
-    try {
-      const redis = new ioredis.default(getEnv().REDIS_URL, {
-        lazyConnect: true,
-        connectTimeout: 2000,
-      });
-      await redis.connect();
-      redisOk = redis.status === 'ready';
-      await redis.quit();
+      const redis = getRedis();
+      if (redis.status === 'ready') {
+        const pong = await redis.ping();
+        redisOk = pong === 'PONG';
+      }
     } catch {
       redisOk = false;
     }
@@ -137,7 +133,7 @@ export function createApp(): Application {
 
   // --- Swagger UI (serve OpenAPI spec) ---
   app.get('/api/docs', (_req, res) => {
-    res.sendFile('/home/eloke/Projects/EventFlow/docs/openapi.yaml', {
+    res.sendFile(path.resolve(__dirname, '../../../docs/openapi.yaml'), {
       headers: { 'Content-Type': 'application/yaml' },
     });
   });

@@ -40,3 +40,4 @@ coverage/
 # Misc
 .turbo/
 .vite/
+dump.rdb

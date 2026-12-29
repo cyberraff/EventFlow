@@ -6,7 +6,7 @@
 
 import 'dotenv/config';
 import { connectDB, disconnectDB } from './config/db';
-import { connectRedis, disconnectRedis, getRedis } from './config/redis';
+import { connectRedis, disconnectRedis, createBullMQConnection } from './config/redis';
 import { loadEnv } from './config/env';
 import { logger } from './config/logger';
 import { Worker } from 'bullmq';
@@ -62,22 +62,16 @@ async function bootstrap() {
     await connectDB();
     await connectRedis();
 
-    const redis = getRedis();
-
     // --- Email worker ---
-    new Worker('emails', processEmailJob, { connection: redis });
+    new Worker('emails', processEmailJob, { connection: createBullMQConnection() });
 
     // --- Refund worker ---
-    new Worker('refunds', processRefundJob, { connection: redis });
+    new Worker('refunds', processRefundJob, { connection: createBullMQConnection() });
 
-    // --- Expiry worker ---
-    new Worker('expiry', processExpiryJob, { connection: redis });
-
-    // Add repeatable expiry sweep job as safety net for missed jobs
+    // --- Expiry worker (handles both scheduled order expiry and periodic sweep) ---
     const expiryQueue = getExpiryQueue();
     await addExpirySweepJob(expiryQueue);
 
-    // Also register a sweep processor on the expiry queue
     new Worker(
       'expiry',
       async (job: Job) => {
@@ -87,7 +81,7 @@ async function bootstrap() {
           await processExpiryJob(job);
         }
       },
-      { connection: redis },
+      { connection: createBullMQConnection() },
     );
 
     logger.info('✅ EventFlow Worker started');
