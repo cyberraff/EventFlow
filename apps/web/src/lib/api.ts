@@ -197,6 +197,26 @@ export const eventsApi = {
       isHidden: boolean;
     },
   ) => api.post(`/events/${encodeURIComponent(eventId)}/ticket-types`, payload),
+  updateTicketType: (
+    eventId: string,
+    typeId: string,
+    payload: {
+      name?: string;
+      description?: string;
+      priceKobo?: number;
+      capacity?: number;
+      maxPerOrder?: number;
+      saleStartsAt?: string;
+      saleEndsAt?: string;
+      isHidden?: boolean;
+    },
+  ) =>
+    api.patch(
+      `/events/${encodeURIComponent(eventId)}/ticket-types/${encodeURIComponent(typeId)}`,
+      payload,
+    ),
+  deleteTicketType: (eventId: string, typeId: string) =>
+    api.delete(`/events/${encodeURIComponent(eventId)}/ticket-types/${encodeURIComponent(typeId)}`),
 };
 
 export const ordersApi = {

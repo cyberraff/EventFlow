@@ -14,6 +14,7 @@ import ForgotPasswordPage from '@/pages/ForgotPasswordPage';
 import ResetPasswordPage from '@/pages/ResetPasswordPage';
 import OrganizerDashboard from '@/pages/OrganizerDashboard';
 import OrganizerCreateEvent from '@/pages/OrganizerCreateEvent';
+import OrganizerEditEvent from '@/pages/OrganizerEditEvent';
 import OrganizerEventPage from '@/pages/OrganizerEventPage';
 import CheckinPage from '@/pages/CheckinPage';
 import TicketsPage from '@/pages/TicketsPage';
@@ -142,6 +143,14 @@ export default function App() {
             element={
               <OrganizerRoute>
                 <OrganizerCreateEvent />
+              </OrganizerRoute>
+            }
+          />
+          <Route
+            path="/organizer/events/:id/edit"
+            element={
+              <OrganizerRoute>
+                <OrganizerEditEvent />
               </OrganizerRoute>
             }
           />

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -41,6 +42,21 @@ export function OrganizerDashboard() {
       return Array.isArray(res.data?.data) ? res.data.data : [];
     },
   });
+
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+
+  const statusOptions = [
+    { value: 'all', label: 'All' },
+    { value: 'draft', label: 'Draft' },
+    { value: 'pending_review', label: 'Pending Review' },
+    { value: 'published', label: 'Published' },
+    { value: 'cancelled', label: 'Cancelled' },
+    { value: 'rejected', label: 'Rejected' },
+    { value: 'suspended', label: 'Suspended' },
+  ];
+
+  const filteredEvents =
+    statusFilter === 'all' ? myEvents : myEvents.filter((ev) => ev.status === statusFilter);
 
   if (isLoading) return <Loader />;
   if (error || !stats) {
@@ -115,7 +131,28 @@ export function OrganizerDashboard() {
       {/* My Events */}
       <section className="card">
         <div className="mb-4 flex items-center justify-between gap-2">
-          <h2 className="text-lg font-bold text-gray-900">My Events</h2>
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg font-bold text-gray-900">My Events</h2>
+            <div className="flex items-center gap-1">
+              <span className="text-xs font-medium text-gray-500">Filter:</span>
+              <div className="flex gap-1">
+                {statusOptions.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setStatusFilter(opt.value)}
+                    className={`px-2 py-1 text-xs rounded border transition-colors ${
+                      statusFilter === opt.value
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
           <Link
             to="/organizer/events/new"
             className="text-sm font-medium text-indigo-600 hover:text-indigo-700"
@@ -123,11 +160,18 @@ export function OrganizerDashboard() {
             + New event
           </Link>
         </div>
+        <p className="text-xs text-gray-500 mb-3">
+          {filteredEvents.length} of {myEvents.length} event(s)
+        </p>
         {eventsLoading ? (
           <p className="py-6 text-center text-sm text-gray-500">Loading your events...</p>
-        ) : myEvents.length === 0 ? (
+        ) : filteredEvents.length === 0 ? (
           <div className="rounded-lg bg-gray-50 py-10 text-center">
-            <p className="text-sm text-gray-600">You have not created any events yet.</p>
+            <p className="text-sm text-gray-600">
+              {statusFilter === 'all'
+                ? 'You have not created any events yet.'
+                : `No ${statusFilter.replace('_', ' ')} events found.`}
+            </p>
             <Link to="/organizer/events/new" className="btn btn-primary mt-4 gap-2">
               <Plus className="h-4 w-4" />
               Create your first event
@@ -145,7 +189,7 @@ export function OrganizerDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {myEvents.map((ev) => (
+                {filteredEvents.map((ev) => (
                   <tr key={ev._id} className="hover:bg-gray-50">
                     <td className="px-4 py-3 font-medium text-gray-900">{ev.title}</td>
                     <td className="px-4 py-3">
