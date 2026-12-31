@@ -33,7 +33,6 @@ export function OrganizerCreateEvent() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // Step 1: Event details
   const [eventData, setEventData] = useState({
     title: '',
     description: '',
@@ -48,13 +47,10 @@ export function OrganizerCreateEvent() {
     refundPolicyDaysBefore: '',
   });
 
-  // Step 2: Ticket types
   const [ticketTypes, setTicketTypes] = useState<TicketTypeForm[]>([initialTicketType]);
-
-  // Step 3: Cover image
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [coverImagePreview, setCoverImagePreview] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const categories = [
     { value: 'technology', label: 'Technology' },
@@ -71,6 +67,13 @@ export function OrganizerCreateEvent() {
     { value: 'full_until', label: 'Full Refund Until Date' },
     { value: 'organizer_discretion', label: 'Organizer Discretion' },
   ];
+
+  const activeStepLabels: Record<number, string> = {
+    1: 'Event Details',
+    2: 'Ticket Types',
+    3: 'Cover Image',
+    4: 'Review & Publish',
+  };
 
   const nextStep = () => {
     setError('');
@@ -136,17 +139,11 @@ export function OrganizerCreateEvent() {
     setStep((prev) => prev - 1);
   };
 
-  const addTicketType = () => {
-    setTicketTypes([...ticketTypes, { ...initialTicketType }]);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
     setError('');
     setSubmitting(true);
 
     try {
-      // Step 1: Create event
       const eventRes = await eventsApi.create({
         title: eventData.title,
         description: eventData.description,
@@ -171,7 +168,6 @@ export function OrganizerCreateEvent() {
       const event = eventRes.data.data;
       const eventId = event._id;
 
-      // Step 2: Create ticket types
       for (const tt of ticketTypes) {
         await eventsApi.addTicketType(eventId, {
           name: tt.name,
@@ -185,7 +181,6 @@ export function OrganizerCreateEvent() {
         });
       }
 
-      // Step 3: Upload cover image
       if (coverImage) {
         const formData = new FormData();
         formData.append('image', coverImage);
@@ -198,7 +193,6 @@ export function OrganizerCreateEvent() {
         });
       }
 
-      // Step 4: Submit event for review/publish
       await eventsApi.submit(eventId, { action: 'publish' });
 
       navigate(`/organizer/events/${eventId}`);
@@ -206,6 +200,10 @@ export function OrganizerCreateEvent() {
       setError(getApiErrorMessage(err, 'Failed to create event.'));
       setSubmitting(false);
     }
+  };
+
+  const addTicketType = () => {
+    setTicketTypes([...ticketTypes, { ...initialTicketType }]);
   };
 
   const removeTicketType = (index: number) => {
@@ -222,17 +220,18 @@ export function OrganizerCreateEvent() {
     }
   };
 
-  const activeStepLabels: Record<number, string> = {
-    1: 'Event Details',
-    2: 'Ticket Types',
-    3: 'Cover Image',
-    4: 'Review & Publish',
-  };
-
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">{activeStepLabels[step]}</h1>
+        <h1 className="text-2xl font-bold text-gray-900">
+          {step === 1
+            ? 'Create Event'
+            : step === 2
+              ? 'Add Ticket Types'
+              : step === 3
+                ? 'Cover Image'
+                : 'Review & Publish'}
+        </h1>
         <div className="flex gap-2">
           {step > 1 && (
             <button type="button" onClick={prevStep} className="btn btn-outline">
@@ -258,7 +257,6 @@ export function OrganizerCreateEvent() {
 
       {error && <ErrorMessage message={error} />}
 
-      {/* Progress indicator */}
       <div className="flex items-center gap-4 text-xs text-gray-500">
         {[1, 2, 3, 4].map((s) => (
           <div key={s} className="flex items-center gap-2">
@@ -279,7 +277,6 @@ export function OrganizerCreateEvent() {
         ))}
       </div>
 
-      {/* Step 1: Event Details */}
       {step === 1 && (
         <div className="card space-y-6">
           <div className="grid gap-6 sm:grid-cols-2">
@@ -362,7 +359,9 @@ export function OrganizerCreateEvent() {
           </div>
           <div className="grid gap-6 sm:grid-cols-2">
             <div className="space-y-2">
-              <label className="block text-sm font-medium text-gray-700">Start Date & Time</label>
+              <label className="block text-sm font-medium text-gray-700">
+                Start Date &amp; Time
+              </label>
               <input
                 type="datetime-local"
                 value={eventData.startsAt}
@@ -371,7 +370,7 @@ export function OrganizerCreateEvent() {
               />
             </div>
             <div className="space-y-2">
-              <label className="block text-sm font-medium text-gray-700">End Date & Time</label>
+              <label className="block text-sm font-medium text-gray-700">End Date &amp; Time</label>
               <input
                 type="datetime-local"
                 value={eventData.endsAt}
@@ -385,10 +384,7 @@ export function OrganizerCreateEvent() {
             <select
               value={eventData.refundPolicyType}
               onChange={(e) =>
-                setEventData({
-                  ...eventData,
-                  refundPolicyType: e.target.value as any,
-                })
+                setEventData({ ...eventData, refundPolicyType: e.target.value as any })
               }
               className="input"
             >
@@ -406,10 +402,7 @@ export function OrganizerCreateEvent() {
                   type="number"
                   value={eventData.refundPolicyDaysBefore}
                   onChange={(e) =>
-                    setEventData({
-                      ...eventData,
-                      refundPolicyDaysBefore: e.target.value,
-                    })
+                    setEventData({ ...eventData, refundPolicyDaysBefore: e.target.value })
                   }
                   className="input"
                   placeholder="e.g. 7"
@@ -420,7 +413,6 @@ export function OrganizerCreateEvent() {
         </div>
       )}
 
-      {/* Step 2: Ticket Types */}
       {step === 2 && (
         <div className="card space-y-6">
           <div className="flex justify-between items-center mb-4">
@@ -513,8 +505,6 @@ export function OrganizerCreateEvent() {
                     className="input text-sm"
                   />
                 </div>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label className="block text-xs font-medium text-gray-600">Sale Starts At</label>
                   <input
@@ -550,7 +540,6 @@ export function OrganizerCreateEvent() {
         </div>
       )}
 
-      {/* Step 3: Cover Image */}
       {step === 3 && (
         <div className="card space-y-6">
           <div className="space-y-2">
@@ -602,7 +591,6 @@ export function OrganizerCreateEvent() {
         </div>
       )}
 
-      {/* Step 4: Review & Publish */}
       {step === 4 && (
         <div className="card space-y-6">
           <div className="space-y-4">
@@ -631,8 +619,8 @@ export function OrganizerCreateEvent() {
             <div className="bg-gray-50 rounded-lg p-4">
               <p className="text-xs font-medium text-gray-600 mb-3">Ticket Types</p>
               <div className="space-y-2">
-                {ticketTypes.map((tt, i) => (
-                  <div key={i} className="flex justify-between text-sm">
+                {ticketTypes.map((tt) => (
+                  <div key={tt.name} className="flex justify-between text-sm">
                     <span className="text-gray-600">{tt.name}</span>
                     <span className="font-medium text-gray-900">
                       ₦{formatNaira(parseInt(tt.priceKobo))}
@@ -640,13 +628,12 @@ export function OrganizerCreateEvent() {
                   </div>
                 ))}
               </div>
-            </div>
-            <div className="bg-blue-50 rounded-lg p-4">
-              <p className="text-xs font-medium text-blue-800">
-                <strong>Note:</strong> Your event will be submitted for review. Once approved by an
-                admin, it will be published and visible to attendees. Trusted organizers may have
-                auto-publish enabled.
-              </p>
+              <div className="bg-blue-50 rounded-lg p-4">
+                <p className="text-xs font-medium text-blue-800">
+                  Note: Your event will be submitted for review. Once approved by an admin, it will
+                  be published and visible to attendees.
+                </p>
+              </div>
             </div>
           </div>
         </div>

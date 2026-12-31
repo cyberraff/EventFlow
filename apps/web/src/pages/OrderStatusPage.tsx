@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Clock, CreditCard, XCircle } from 'lucide-react';
-import { ordersApi, ticketsApi } from '@/lib/api';
+import { ordersApi } from '@/lib/api';
 import { ErrorMessage, Loader } from '@/components/Loader';
 import { formatDateTime, formatNaira, getApiErrorMessage } from '@/lib/utils';
 import type { OrderDetail } from '@/types';
+import { Link, useParams } from 'react-router-dom';
 
 function formatCountdown(ms: number): string {
   if (ms <= 0) return '00:00';
@@ -44,17 +44,20 @@ export function OrderStatusPage() {
   const payMutation = useMutation({
     mutationFn: async () => {
       const res = await ordersApi.pay(id!);
-      return res.data.data as { authorizationUrl?: string; reference: string };
+      return res.data.data as { authorizationUrl?: string; reference: string; status?: string };
     },
     onSuccess: (data) => {
       if (data.authorizationUrl) {
         window.location.href = data.authorizationUrl;
+      } else if (data.status === 'paid') {
+        queryClient.invalidateQueries({ queryKey: ['order', id] });
+        queryClient.invalidateQueries({ queryKey: ['orders'] });
       } else {
-        setActionError('Payment link could not be generated. Please refresh or try again.');
+        setActionError('Payment could not be completed. Please try again.');
       }
     },
     onError: (err) => {
-      setActionError(getApiErrorMessage(err, 'Failed to initialize payment.'));
+      setActionError(getApiErrorMessage(err, 'Failed to process payment.'));
     },
   });
 
@@ -71,7 +74,6 @@ export function OrderStatusPage() {
     },
   });
 
-  // Refund request state
   const [refundModalOpen, setRefundModalOpen] = useState(false);
   const [refundReason, setRefundReason] = useState('');
   const [selectedTicketIds, setSelectedTicketIds] = useState<string[]>([]);
@@ -100,7 +102,7 @@ export function OrderStatusPage() {
   const fetchTicketsForOrder = async () => {
     setLoadingTickets(true);
     try {
-      const res = await ticketsApi.listMine();
+      const res = await ordersApi.listMine();
       const tickets = (res.data?.data || []).filter(
         (t: any) => t.orderId === order!.id && t.status === 'valid',
       );
@@ -171,13 +173,12 @@ export function OrderStatusPage() {
     );
   }
 
-  const remainingMs = new Date(order!.reservationExpiresAt).getTime() - now;
+  const remainingMs = new Date(order.reservationExpiresAt).getTime() - now;
   const reservationExpired = order.status === 'pending' && remainingMs <= 0;
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div className="card space-y-6">
-        {/* Status header */}
         <div className="flex flex-col items-center gap-2 border-b border-gray-100 pb-6 text-center">
           {order.status === 'paid' ? (
             <>
@@ -214,7 +215,6 @@ export function OrderStatusPage() {
           )}
         </div>
 
-        {/* Order items */}
         <div className="space-y-3">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
             Order Summary
@@ -252,7 +252,6 @@ export function OrderStatusPage() {
 
         {actionError && <ErrorMessage message={actionError} />}
 
-        {/* Actions */}
         <div className="flex flex-wrap gap-3">
           {order.status === 'paid' && (
             <>
@@ -269,7 +268,19 @@ export function OrderStatusPage() {
               </button>
             </>
           )}
-
+          {order.status === 'pending' && order.totalKobo === 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setActionError('');
+                payMutation.mutate();
+              }}
+              disabled={payMutation.isPending}
+              className="btn btn-primary flex-1 gap-2"
+            >
+              {payMutation.isPending ? 'Confirming...' : 'Confirm Free Order'}
+            </button>
+          )}
           {order.status === 'pending' && !reservationExpired && order.totalKobo > 0 && (
             <button
               type="button"
@@ -284,7 +295,6 @@ export function OrderStatusPage() {
               {payMutation.isPending ? 'Redirecting to Paystack...' : 'Pay with Paystack'}
             </button>
           )}
-
           {order.status === 'pending' && (
             <button
               type="button"
@@ -298,13 +308,11 @@ export function OrderStatusPage() {
               {cancelMutation.isPending ? 'Cancelling...' : 'Cancel Order'}
             </button>
           )}
-
           <Link to="/orders" className="btn btn-secondary">
             All Orders
           </Link>
         </div>
 
-        {/* Refund Request Modal */}
         {refundModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center">
             <div
@@ -322,7 +330,6 @@ export function OrderStatusPage() {
                   <XCircle className="h-5 w-5" />
                 </button>
               </div>
-
               {loadingTickets ? (
                 <div className="flex flex-col items-center justify-center py-10">
                   <Loader />
@@ -332,7 +339,7 @@ export function OrderStatusPage() {
                 <>
                   <form onSubmit={submitRefund} className="space-y-4">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                      <label className="block text-sm font-medium text-gray-700">
                         Select Tickets to Refund
                       </label>
                       <div className="flex items-center justify-between mb-2">
@@ -349,36 +356,28 @@ export function OrderStatusPage() {
                       </div>
                       <div className="space-y-2 max-h-40 overflow-y-auto rounded-lg border border-gray-200 p-3 bg-gray-50">
                         {refundTickets.map((ticket) => (
-                          <div
-                            key={ticket.id}
-                            className={`flex items-center gap-3 p-2 rounded-md cursor-pointer ${
-                              isTicketSelected(ticket.id)
-                                ? 'bg-indigo-50 border-indigo-200'
-                                : 'bg-white border-transparent hover:bg-gray-100'
-                            }`}
-                            onClick={() => toggleTicket(ticket.id)}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isTicketSelected(ticket.id)}
-                              onChange={() => toggleTicket(ticket.id)}
-                              className="w-4 h-4 text-indigo-600 rounded border-gray-300"
-                            />
-                            <div>
-                              <p className="text-sm font-medium text-gray-900">
-                                Ticket {ticket.code}
-                              </p>
-                              <p className="text-xs text-gray-500">
-                                Ticket Type: {ticket.id.slice(0, 8)}...
-                              </p>
-                            </div>
-                          </div>
+                          <tr key={ticket.id} className="hover:bg-gray-50">
+                            <td className="px-4 py-3 font-mono font-medium text-gray-900">
+                              {ticket.code}
+                            </td>
+                            <td className="px-4 py-3 text-gray-600">{ticket.code}</td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => toggleTicket(ticket.id)}
+                                disabled={selectedTicketIds.includes(ticket.id)}
+                                className="text-xs text-gray-600 hover:text-red-500"
+                              >
+                                {isTicketSelected(ticket.id) ? 'Deselect' : 'Select'}
+                              </button>
+                            </td>
+                          </tr>
                         ))}
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                      <label className="block text-sm font-medium text-gray-700">
                         Reason for Refund
                       </label>
                       <textarea
